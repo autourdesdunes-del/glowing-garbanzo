@@ -23,10 +23,22 @@ import { INTEGRAL_MODES } from "@/components/clientSteps/PaiementResteFlow";
 // standard : l'appli Photos (iOS et Android) détecte un QR code dans une
 // image et propose de l'ouvrir directement, même en le regardant depuis le
 // même téléphone qui l'a reçu (pas besoin d'un second appareil).
+
+// L'appli PayPal (Android en tout cas) lit mal un montant paypal.me écrit
+// avec un POINT décimal — elle le multiplie par 100 au moment de payer (ex.
+// .../35.00 devient "3 500,00 €" dans l'appli, alors que le lien s'affiche
+// correctement "35,00 €" dans un navigateur juste avant). Une virgule
+// n'a pas ce problème et reste acceptée aussi bien par l'appli que par le
+// web — vécu : 3 clients facturés 3 500 € au lieu de leur acompte/solde réel
+// en scannant le QR code, demande de Mélanie, 2026-11-30.
+function paypalAmountSegment(montant: number) {
+  return montant.toFixed(2).replace(".", ",");
+}
+
 function acomptePaypalInfo(client: Client) {
   const acompteMontant = client.paiement_type === "acompte" ? Number(client.acompte_montant) || 0 : 0;
   const acomptePaypal = client.paiement_type === "acompte" && client.acompte_mode === "PayPal";
-  const url = acomptePaypal && PAYPAL_ME_LINK ? `${PAYPAL_ME_LINK}/${acompteMontant.toFixed(2)}` : null;
+  const url = acomptePaypal && PAYPAL_ME_LINK ? `${PAYPAL_ME_LINK}/${paypalAmountSegment(acompteMontant)}` : null;
   return { acompteMontant, acomptePaypal, url };
 }
 
@@ -42,7 +54,7 @@ function soldePaiementInfo(client: Client, soldeMontant: number) {
   const mode = client.paiement_integral_mode || null;
   const modeInfo = mode ? INTEGRAL_MODES.find((m) => m.key === mode) : null;
   const isPaypal = mode === "paypal";
-  const url = isPaypal && PAYPAL_ME_LINK ? `${PAYPAL_ME_LINK}/${soldeMontant.toFixed(2)}` : null;
+  const url = isPaypal && PAYPAL_ME_LINK ? `${PAYPAL_ME_LINK}/${paypalAmountSegment(soldeMontant)}` : null;
   return { mode, label: modeInfo?.label || null, isPaypal, url };
 }
 

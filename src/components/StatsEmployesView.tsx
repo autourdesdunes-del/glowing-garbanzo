@@ -81,6 +81,72 @@ function CompareRow({
   );
 }
 
+// Tableau "Jour × personne" réutilisé pour l'historique vérifications ET
+// relances (même format, même code de couleur) — factorisé pour ne pas
+// dupliquer ce rendu entre les deux quotas de Luis.
+function LuisHistoriqueTable({
+  titre,
+  historique,
+  joursHistorique,
+}: {
+  titre: string;
+  historique: Record<string, Record<string, number>> | null;
+  joursHistorique: string[];
+}) {
+  return (
+    <div>
+      <div>
+        <h2 className="font-heading text-lg font-semibold text-[#171717]">{titre}</h2>
+        <p className="mt-1 text-sm text-neutral-500">
+          2 dernières semaines — quota de {QUOTA_VERIFS_JOUR} par jour travaillé. Un jour vide peut être un jour de
+          repos/congé (voir Planning équipe), pas forcément un quota manqué.
+        </p>
+      </div>
+      {!historique ? (
+        <div className="mt-2 text-sm text-neutral-400">Chargement…</div>
+      ) : (
+        <div className="mt-2 overflow-hidden rounded-[6px] border border-[#eaeaea] bg-white">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[#eaeaea] bg-[#fafafa] text-left text-xs text-neutral-500">
+                <th className="px-3 py-2 font-medium">Jour</th>
+                {EMPLOYES_LUIS.map((nom) => (
+                  <th key={nom} className="px-3 py-2 text-right font-medium">
+                    {nom}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {joursHistorique.map((jour) => (
+                <tr key={jour} className="border-b border-[#f0f0f0] last:border-0">
+                  <td className="px-3 py-1.5 text-neutral-600">
+                    {weekdayFr(jour)} {fmtDDMM(jour)}
+                  </td>
+                  {EMPLOYES_LUIS.map((nom) => {
+                    const n = historique[jour]?.[nom] ?? 0;
+                    const fait = n >= QUOTA_VERIFS_JOUR;
+                    return (
+                      <td
+                        key={nom}
+                        className={`px-3 py-1.5 text-right font-medium ${
+                          n === 0 ? "text-neutral-300" : fait ? "text-green-700" : "text-orange-600"
+                        }`}
+                      >
+                        {n === 0 ? "—" : `${n}/${QUOTA_VERIFS_JOUR}${fait ? " ✓" : ""}`}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function StatsEmployesView() {
   const [data, setData] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +181,46 @@ export default function StatsEmployesView() {
         parJour[v.date][v.nom] = (parJour[v.date][v.nom] || 0) + 1;
       });
       setLuisHistorique(parJour);
+    })();
+  }, []);
+
+  // Même historique, pour les relances cette fois — pas de table dédiée
+  // horodatée par relance (contrairement à verifications) : chaque
+  // "Relancé aujourd'hui" écrase juste clients.dernier_contact_date/
+  // dernier_contact_par_id, donc impossible de relire "combien le 25/11" une
+  // fois le 26/11 passé. Le journal d'activité (activity_log), lui, garde
+  // une ligne horodatée à chaque update — relu ici en filtrant les updates
+  // qui ont touché dernier_contact_date, et en retrouvant le prénom de
+  // l'auteur via son email (actor_email, rempli par un trigger Postgres,
+  // fiable indépendamment du front).
+  const [relancesHistorique, setRelancesHistorique] = useState<Record<string, Record<string, number>> | null>(null);
+  useEffect(() => {
+    (async () => {
+      const supabase = createClient();
+      const depuis = new Date(Date.now() - HISTORIQUE_JOURS * 24 * 3600 * 1000).toISOString();
+      const [{ data: logs }, { data: profiles }] = await Promise.all([
+        supabase
+          .from("activity_log")
+          .select("actor_email, created_at")
+          .eq("table_name", "clients")
+          .not("changes->dernier_contact_date", "is", null)
+          .gte("created_at", depuis)
+          .limit(5000),
+        supabase.from("profiles").select("email, prenom"),
+      ]);
+      const prenomParEmail: Record<string, string> = {};
+      (profiles || []).forEach((p) => {
+        if (p.email) prenomParEmail[p.email] = p.prenom;
+      });
+      const parJour: Record<string, Record<string, number>> = {};
+      (logs || []).forEach((l) => {
+        const prenom = prenomParEmail[l.actor_email || ""];
+        if (!prenom || !EMPLOYES_LUIS.includes(prenom)) return;
+        const date = (l.created_at || "").slice(0, 10);
+        parJour[date] = parJour[date] || {};
+        parJour[date][prenom] = (parJour[date][prenom] || 0) + 1;
+      });
+      setRelancesHistorique(parJour);
     })();
   }, []);
 
@@ -194,54 +300,16 @@ export default function StatsEmployesView() {
         </div>
       )}
 
-      <div>
-        <h2 className="font-heading text-lg font-semibold text-[#171717]">Luis — vérifications de dossier</h2>
-        <p className="mt-1 text-sm text-neutral-500">
-          2 dernières semaines — quota de {QUOTA_VERIFS_JOUR} vérifications par jour travaillé. Un jour vide peut
-          être un jour de repos/congé (voir Planning équipe), pas forcément un quota manqué.
-        </p>
-      </div>
-      {!luisHistorique ? (
-        <div className="text-sm text-neutral-400">Chargement…</div>
-      ) : (
-        <div className="overflow-hidden rounded-[6px] border border-[#eaeaea] bg-white">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-[#eaeaea] bg-[#fafafa] text-left text-xs text-neutral-500">
-                <th className="px-3 py-2 font-medium">Jour</th>
-                {EMPLOYES_LUIS.map((nom) => (
-                  <th key={nom} className="px-3 py-2 text-right font-medium">
-                    {nom}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {joursHistorique.map((jour) => (
-                <tr key={jour} className="border-b border-[#f0f0f0] last:border-0">
-                  <td className="px-3 py-1.5 text-neutral-600">
-                    {weekdayFr(jour)} {fmtDDMM(jour)}
-                  </td>
-                  {EMPLOYES_LUIS.map((nom) => {
-                    const n = luisHistorique[jour]?.[nom] ?? 0;
-                    const fait = n >= QUOTA_VERIFS_JOUR;
-                    return (
-                      <td
-                        key={nom}
-                        className={`px-3 py-1.5 text-right font-medium ${
-                          n === 0 ? "text-neutral-300" : fait ? "text-green-700" : "text-orange-600"
-                        }`}
-                      >
-                        {n === 0 ? "—" : `${n}/${QUOTA_VERIFS_JOUR}${fait ? " ✓" : ""}`}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <LuisHistoriqueTable
+        titre="Luis — vérifications de dossier"
+        historique={luisHistorique}
+        joursHistorique={joursHistorique}
+      />
+      <LuisHistoriqueTable
+        titre="Luis — relances prospects"
+        historique={relancesHistorique}
+        joursHistorique={joursHistorique}
+      />
     </div>
   );
 }

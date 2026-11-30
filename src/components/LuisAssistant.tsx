@@ -13,9 +13,20 @@ import {
   ligneEncouragementProche,
   ligneProgressionAujourdhui,
   ligneQuotaExplication,
+  QuotaType,
 } from "@/lib/luisMessages";
 
-const QUOTA_VERIFS_JOUR = 3;
+// Deux quotas indépendants depuis le 2026-11-30 (Justine fait beaucoup
+// moins de relances que Sylvie, visible dans Stat employés) — même
+// mécanique que pour les vérifications de dossier à l'origine (demande du
+// 2026-10-29), étendue aux relances prospects. Un seul réglage ici suffit
+// pour les deux : même quota (3), même cadence de rappel, même durée
+// d'urgence.
+const QUOTAS: Record<QuotaType, { quota: number; label: string; labelCourt: string }> = {
+  verif: { quota: 3, label: "vérifications de dossier", labelCourt: "Vérifications du jour" },
+  relance: { quota: 3, label: "relances", labelCourt: "Relances du jour" },
+};
+const TYPES: QuotaType[] = ["verif", "relance"];
 const INTERVALLE_RAPPEL_MS = 90 * 60 * 1000;
 const URGENCE_DUREE_MS = 10 * 60 * 1000;
 const VERIF_CHECK_MS = 60 * 1000;
@@ -24,20 +35,25 @@ type LuisEtat = {
   id: string;
   user_id: string;
   date: string;
+  type: QuotaType;
   rappels_envoyes: number;
   dernier_rappel_at: string | null;
   urgence_jusqua: string | null;
 };
 
 // "Luis", le coéquipier CRM qui rappelle de faire les 3 vérifications de
-// dossier quotidiennes — demande de Mélanie, 2026-10-29. Popup toutes les
-// 1h30 pendant le shift de la personne (voir planning.ts) tant que le
-// quota du jour n'est pas atteint : 1er rappel normal, 2e avec
-// avertissement, 3e qui force la navigation vers Suivis > Vérification de
-// dossier (garde de sortie gérée par le parent via onGardeChange, voir
-// AppShell.tsx — elle empêche de quitter cette page tant que ce n'est pas
-// fait, avec une échappatoire "Urgence en cours" qui débloque 10 minutes
-// puis se reverrouille automatiquement, sans validation de Mélanie).
+// dossier ET les 3 relances prospects quotidiennes — demande de Mélanie,
+// 2026-10-29 puis 2026-11-30 pour les relances. Popup toutes les 1h30
+// pendant le shift de la personne (voir planning.ts) tant que l'un des deux
+// quotas du jour n'est pas atteint : 1er rappel normal, 2e avec
+// avertissement, 3e qui force la navigation vers l'écran cible du quota
+// concerné (Suivis > Vérification de dossier, ou Prospects > Toutes) —
+// garde de sortie gérée par le parent via onGardeChange (voir AppShell.tsx,
+// qui verrouille la sidebar vers cet écran précis), avec une échappatoire
+// "Urgence en cours" qui débloque 10 minutes puis se reverrouille
+// automatiquement, sans validation de Mélanie. Jamais deux popups/gardes
+// en même temps : le premier quota en retard (dans l'ordre verif, puis
+// relance) prend la main, l'autre patiente son tour.
 export default function LuisAssistant({
   userId,
   monPrenom,
@@ -47,6 +63,7 @@ export default function LuisAssistant({
   planningShifts,
   clientHotels,
   onForcerVerifDossier,
+  onForcerRelance,
   onGardeChange,
 }: {
   userId: string;
@@ -57,63 +74,85 @@ export default function LuisAssistant({
   planningShifts: PlanningShift[];
   clientHotels: Record<string, ClientHotel[]>;
   onForcerVerifDossier: () => void;
-  onGardeChange: (actif: boolean) => void;
+  onForcerRelance: () => void;
+  onGardeChange: (type: "verif" | "relance" | null) => void;
 }) {
   const supabase = createClient();
-  const [etat, setEtat] = useState<LuisEtat | null>(null);
-  const [popup, setPopup] = useState<{ stage: 1 | 2 | "bravo"; intro: boolean } | null>(null);
+  const [etats, setEtats] = useState<Record<QuotaType, LuisEtat | null>>({ verif: null, relance: null });
+  const [popup, setPopup] = useState<{ type: QuotaType; stage: 1 | 2 | "bravo"; intro: boolean } | null>(null);
   const today = todayStr();
   // Présentation + explication du rôle, une seule fois dans la vie de
   // chaque employée (stockée en local, même principe que le dismiss de
   // PersonalNudgeAlert) — demande de Mélanie, 2026-10-29.
   const introKey = `luis_intro_vue_${userId}`;
 
-  const chargerEtat = async () => {
+  const chargerEtat = async (type: QuotaType) => {
     const { data } = await supabase
       .from("luis_etat")
       .select("*")
       .eq("user_id", userId)
       .eq("date", today)
+      .eq("type", type)
       .maybeSingle();
     if (data) {
-      setEtat(data as LuisEtat);
+      setEtats((prev) => ({ ...prev, [type]: data as LuisEtat }));
       return data as LuisEtat;
     }
     const { data: cree } = await supabase
       .from("luis_etat")
-      .insert({ user_id: userId, date: today, rappels_envoyes: 0 })
+      .insert({ user_id: userId, date: today, type, rappels_envoyes: 0 })
       .select()
       .single();
-    setEtat(cree as LuisEtat);
+    setEtats((prev) => ({ ...prev, [type]: cree as LuisEtat }));
     return cree as LuisEtat;
   };
 
   useEffect(() => {
     if (!userId) return;
-    chargerEtat();
+    TYPES.forEach((t) => chargerEtat(t));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  const quotaFait = verifications.filter((v) => v.nom === monPrenom && v.date === today).length;
-  const urgenceActive = !!etat?.urgence_jusqua && new Date(etat.urgence_jusqua).getTime() > Date.now();
-  const gardeActive = !!etat && etat.rappels_envoyes >= 3 && quotaFait < QUOTA_VERIFS_JOUR && !urgenceActive;
+  const onForcer: Record<QuotaType, () => void> = { verif: onForcerVerifDossier, relance: onForcerRelance };
+
+  const quotaFait: Record<QuotaType, number> = {
+    verif: verifications.filter((v) => v.nom === monPrenom && v.date === today).length,
+    // Pas de table dédiée pour les relances (contrairement à verifications) :
+    // chaque "Relancé aujourd'hui" écrit dernier_contact_date/
+    // dernier_contact_par_id directement sur le client (AppShell.tsx) — un
+    // prospect ne compte qu'une fois par jour même relancé plusieurs fois,
+    // ce qui correspond à ce que Mélanie veut compter (3 prospects
+    // différents relancés, pas 3 clics sur le même).
+    relance: clients.filter((c) => c.dernier_contact_par_id === userId && c.dernier_contact_date === today).length,
+  };
+
+  // Un seul type de garde actif à la fois — priorité aux vérifs de dossier
+  // si les deux quotas sont en retard simultanément (quota historique,
+  // déjà en place avant les relances).
+  const gardeType = TYPES.find((t) => {
+    const etat = etats[t];
+    const urgenceActive = !!etat?.urgence_jusqua && new Date(etat.urgence_jusqua).getTime() > Date.now();
+    return !!etat && etat.rappels_envoyes >= 3 && quotaFait[t] < QUOTAS[t].quota && !urgenceActive;
+  });
 
   useEffect(() => {
-    onGardeChange(gardeActive);
+    onGardeChange(gardeType || null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gardeActive]);
+  }, [gardeType]);
 
-  // Félicitations dès que le quota du jour est atteint — une seule fois
-  // (stocké en local, par jour) même si elle en fait plus de 3 ensuite —
+  // Félicitations dès qu'un quota du jour est atteint — une seule fois par
+  // type (stocké en local, par jour) même si elle en fait plus ensuite —
   // demande de Mélanie, 2026-10-29.
   useEffect(() => {
-    if (!userId || quotaFait < QUOTA_VERIFS_JOUR) return;
-    const bravoKey = `luis_bravo_vu_${userId}_${today}`;
+    if (!userId) return;
+    const type = TYPES.find((t) => quotaFait[t] >= QUOTAS[t].quota);
+    if (!type) return;
+    const bravoKey = `luis_bravo_vu_${userId}_${today}_${type}`;
     if (window.localStorage.getItem(bravoKey)) return;
     window.localStorage.setItem(bravoKey, "1");
-    setPopup({ stage: "bravo", intro: false });
+    setPopup({ type, stage: "bravo", intro: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, quotaFait, today]);
+  }, [userId, quotaFait.verif, quotaFait.relance, today]);
 
   const estEnShift = (() => {
     const heure = new Date().toTimeString().slice(0, 5);
@@ -128,39 +167,46 @@ export default function LuisAssistant({
   })();
 
   useEffect(() => {
-    if (!etat || !userId || quotaFait >= QUOTA_VERIFS_JOUR) return;
+    if (!userId) return;
     const verifierDeclenchement = () => {
-      if (!estEnShift) return;
-      const dernier = etat.dernier_rappel_at ? new Date(etat.dernier_rappel_at).getTime() : 0;
-      if (Date.now() - dernier < INTERVALLE_RAPPEL_MS) return;
-      const prochainStage = etat.rappels_envoyes + 1;
-      supabase
-        .from("luis_etat")
-        .update({ rappels_envoyes: prochainStage, dernier_rappel_at: new Date().toISOString() })
-        .eq("id", etat.id)
-        .then(() => chargerEtat());
-      if (prochainStage >= 3) {
-        onForcerVerifDossier();
-      } else {
-        const introDejaVue = window.localStorage.getItem(introKey);
-        if (!introDejaVue) window.localStorage.setItem(introKey, "1");
-        setPopup({ stage: prochainStage as 1 | 2, intro: !introDejaVue });
+      if (!estEnShift || popup) return;
+      for (const type of TYPES) {
+        const etat = etats[type];
+        if (!etat || quotaFait[type] >= QUOTAS[type].quota) continue;
+        const dernier = etat.dernier_rappel_at ? new Date(etat.dernier_rappel_at).getTime() : 0;
+        if (Date.now() - dernier < INTERVALLE_RAPPEL_MS) continue;
+        const prochainStage = etat.rappels_envoyes + 1;
+        supabase
+          .from("luis_etat")
+          .update({ rappels_envoyes: prochainStage, dernier_rappel_at: new Date().toISOString() })
+          .eq("id", etat.id)
+          .then(() => chargerEtat(type));
+        if (prochainStage >= 3) {
+          onForcer[type]();
+        } else {
+          const introDejaVue = window.localStorage.getItem(introKey);
+          if (!introDejaVue) window.localStorage.setItem(introKey, "1");
+          setPopup({ type, stage: prochainStage as 1 | 2, intro: !introDejaVue });
+        }
+        break; // un seul déclenchement par passage, jamais deux popups à la fois
       }
     };
     verifierDeclenchement();
     const interval = setInterval(verifierDeclenchement, VERIF_CHECK_MS);
     return () => clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [etat?.id, etat?.dernier_rappel_at, etat?.rappels_envoyes, estEnShift, quotaFait]);
+  }, [etats.verif?.id, etats.verif?.dernier_rappel_at, etats.verif?.rappels_envoyes, etats.relance?.id, etats.relance?.dernier_rappel_at, etats.relance?.rappels_envoyes, estEnShift, quotaFait.verif, quotaFait.relance, popup]);
 
-  const debloquerUrgence = async () => {
+  const debloquerUrgence = async (type: QuotaType) => {
+    const etat = etats[type];
     if (!etat) return;
     const jusqua = new Date(Date.now() + URGENCE_DUREE_MS).toISOString();
     await supabase.from("luis_etat").update({ urgence_jusqua: jusqua }).eq("id", etat.id);
-    chargerEtat();
+    chargerEtat(type);
   };
 
-  if (gardeActive) {
+  if (gardeType) {
+    const resteAFaire = QUOTAS[gardeType].quota - quotaFait[gardeType];
     return (
       <div className="fixed bottom-4 right-4 z-[60] w-80 rounded-lg border-2 border-[#C9973E] bg-white p-4 shadow-xl">
         <div className="mb-2 flex items-center gap-2">
@@ -170,12 +216,12 @@ export default function LuisAssistant({
           <p className="font-heading text-sm font-semibold text-[#8B4531]">Luis</p>
         </div>
         <p className="mb-3 text-sm text-[#171717]">
-          Encore {QUOTA_VERIFS_JOUR - quotaFait} vérification{QUOTA_VERIFS_JOUR - quotaFait > 1 ? "s" : ""} à faire
-          avant de repartir — {ligneEncouragementProche(QUOTA_VERIFS_JOUR - quotaFait)}
+          Encore {resteAFaire} {gardeType === "relance" ? "relance" : "vérification"}
+          {resteAFaire > 1 ? "s" : ""} à faire avant de repartir — {ligneEncouragementProche(resteAFaire, gardeType)}
         </p>
         <button
           type="button"
-          onClick={debloquerUrgence}
+          onClick={() => debloquerUrgence(gardeType)}
           className="w-full rounded-md border border-[#171717]/20 px-3 py-2 text-xs font-medium text-[#171717] hover:bg-[#fafafa]"
         >
           🚨 Urgence en cours — débloquer 10 min
@@ -215,6 +261,10 @@ export default function LuisAssistant({
       </div>
     );
   }
+
+  const type = popup.type;
+  const quotaFaitType = quotaFait[type];
+  const quota = QUOTAS[type].quota;
 
   const hier = addDays(today, -1);
   const dernierJourTravaille = planningShifts
@@ -294,24 +344,24 @@ export default function LuisAssistant({
               )}
             </p>
           )}
-          <p className="mb-3 text-xs leading-relaxed text-neutral-500">{ligneQuotaExplication()}</p>
+          <p className="mb-3 text-xs leading-relaxed text-neutral-500">{ligneQuotaExplication(type)}</p>
           {popup.stage === 2 && (
             <div className="mb-4 rounded-r-lg border-l-[3px] border-[#BA7517] bg-[#FAEEDA] px-3.5 py-2.5">
-              <p className="text-xs leading-relaxed text-[#633806]">{ligneAvertissement2eRappel()}</p>
+              <p className="text-xs leading-relaxed text-[#633806]">{ligneAvertissement2eRappel(type)}</p>
             </div>
           )}
           <div className="mb-4 rounded-lg bg-[#F2E6D2] px-3.5 py-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs text-[#5C2A1D]">Vérifications du jour</span>
+              <span className="text-xs text-[#5C2A1D]">{QUOTAS[type].labelCourt}</span>
               <span className="text-sm font-medium text-[#5C2A1D]">
-                {quotaFait}/{QUOTA_VERIFS_JOUR}
+                {quotaFaitType}/{quota}
               </span>
             </div>
             <div className="flex gap-1">
-              {Array.from({ length: QUOTA_VERIFS_JOUR }).map((_, i) => (
+              {Array.from({ length: quota }).map((_, i) => (
                 <div
                   key={i}
-                  className={`h-1.5 flex-1 rounded-full ${i < quotaFait ? "bg-[#0F5C56]" : "bg-[#E3D4B8]"}`}
+                  className={`h-1.5 flex-1 rounded-full ${i < quotaFaitType ? "bg-[#0F5C56]" : "bg-[#E3D4B8]"}`}
                 />
               ))}
             </div>
@@ -321,7 +371,7 @@ export default function LuisAssistant({
               type="button"
               onClick={() => {
                 fermer();
-                onForcerVerifDossier();
+                onForcer[type]();
               }}
               className="flex-1 rounded-lg bg-[#171717] px-3 py-2.5 text-sm font-medium text-white hover:opacity-90"
             >

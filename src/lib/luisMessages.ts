@@ -60,7 +60,21 @@ export function ligneDossierIncomplet(nomClient: string, detail: string): string
   ]);
 }
 
-export function ligneQuotaExplication(): string {
+// "verif" (vérifications de dossier) et "relance" (relances prospects) sont
+// deux quotas indépendants depuis le 2026-11-30 (Justine fait beaucoup
+// moins de relances que Sylvie) — même mécanique Luis, texte adapté au
+// quota concerné plutôt qu'un message générique qui parlerait de "dossier"
+// alors que c'est une relance qui est en retard (ou l'inverse).
+export type QuotaType = "verif" | "relance";
+
+export function ligneQuotaExplication(type: QuotaType = "verif"): string {
+  if (type === "relance") {
+    return pick([
+      "Et comme chaque jour, 3 petites relances à faire — tu gères, j'y crois 💪",
+      "Pour rappel : il te faut 3 relances de prospects par jour.",
+      "Petit rappel du jour : 3 relances à faire, comme d'habitude.",
+    ]);
+  }
   return pick([
     "Et comme chaque jour, 3 petites vérifs de dossier à faire — tu gères, j'y crois 💪",
     "Pour rappel : grâce à l'outil de vérification de dossier, il t'en faut 3 par jour.",
@@ -68,13 +82,19 @@ export function ligneQuotaExplication(): string {
   ]);
 }
 
-export function ligneEncouragementProche(resteAFaire: number): string {
+export function ligneEncouragementProche(resteAFaire: number, type: QuotaType = "verif"): string {
   if (resteAFaire === 1) {
-    return pick([
-      "Plus qu'un dossier et tu as fini ta journée vérif 💪",
-      "Il t'en reste 1 — tu gères 🙌",
-      "Dernière ligne droite, encore un et c'est bouclé !",
-    ]);
+    return type === "relance"
+      ? pick([
+          "Plus qu'une relance et tu as fini ta journée 💪",
+          "Il t'en reste 1 — tu gères 🙌",
+          "Dernière ligne droite, encore une et c'est bouclé !",
+        ])
+      : pick([
+          "Plus qu'un dossier et tu as fini ta journée vérif 💪",
+          "Il t'en reste 1 — tu gères 🙌",
+          "Dernière ligne droite, encore un et c'est bouclé !",
+        ]);
   }
   return pick([
     `Encore ${resteAFaire} et c'est fini pour aujourd'hui.`,
@@ -82,7 +102,13 @@ export function ligneEncouragementProche(resteAFaire: number): string {
   ]);
 }
 
-export function ligneAvertissement2eRappel(): string {
+export function ligneAvertissement2eRappel(type: QuotaType = "verif"): string {
+  if (type === "relance") {
+    return pick([
+      "Si tu n'as pas le temps d'ici le prochain rappel, je t'emmènerai directement sur les prospects à relancer tant que tes 3 ne sont pas faites.",
+      "Pense à t'y mettre avant mon prochain passage, sinon je t'amène directement sur les prospects à relancer jusqu'à ce que ce soit fait.",
+    ]);
+  }
   return pick([
     "Si tu n'as pas le temps d'ici le prochain rappel, je t'emmènerai directement sur la page de vérif tant que tes 3 ne sont pas faites.",
     "Pense à t'y mettre avant mon prochain passage, sinon je t'amène directement sur la page de vérif jusqu'à ce que ce soit fait.",

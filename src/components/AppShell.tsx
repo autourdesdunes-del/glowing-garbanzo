@@ -269,12 +269,17 @@ function AppShellInner({
 
   const [mode, setMode] = useState<Mode>("dashboard");
   const [suivisSub, setSuivisSub] = useState<SuivisSub>("j1");
-  // Garde de navigation de Luis (LuisAssistant.tsx) : au 3e rappel sans
-  // vérif faite, impossible de quitter Suivis > Vérification de dossier
-  // (sidebar uniquement — même logique que PersonalNudgeAlert, mais ici ça
-  // empêche plutôt que ça propose) tant que le quota du jour n'est pas
-  // atteint ou que l'échappatoire "Urgence en cours" n'est pas activée.
-  const [luisGardeActive, setLuisGardeActive] = useState(false);
+  // Garde de navigation de Luis (LuisAssistant.tsx) : au 3e rappel sans quota
+  // fait, impossible de quitter l'écran cible correspondant (sidebar
+  // uniquement — même logique que PersonalNudgeAlert, mais ici ça empêche
+  // plutôt que ça propose) tant que le quota du jour n'est pas atteint ou
+  // que l'échappatoire "Urgence en cours" n'est pas activée. Deux quotas
+  // indépendants depuis le 2026-11-30 (vérifs de dossier ET relances
+  // prospects, Justine en faisant beaucoup moins que Sylvie) — "verif"
+  // verrouille sur Suivis > Vérification de dossier, "relance" sur
+  // Prospects > Toutes ; jamais les deux cibles à la fois, donc un seul
+  // type actif suffit à représenter l'état (null = aucune garde).
+  const [luisGardeType, setLuisGardeType] = useState<"verif" | "relance" | null>(null);
   const [planningSub, setPlanningSub] = useState<PlanningSub>("calendrier");
   const [directionSub, setDirectionSub] = useState<DirectionSub>("dashboard");
   // Sections Direction dépliées dans la barre latérale (façon pages/
@@ -2601,8 +2606,12 @@ function AppShellInner({
             <div key={t.key}>
               <button
                 onClick={() => {
-                  if (luisGardeActive && t.key !== "suivis") {
+                  if (luisGardeType === "verif" && t.key !== "suivis") {
                     toast("Encore un peu ! Termine tes 3 vérifications de dossier avant de repartir.");
+                    return;
+                  }
+                  if (luisGardeType === "relance" && t.key !== "prospects") {
+                    toast("Encore un peu ! Termine tes 3 relances avant de repartir.");
                     return;
                   }
                   setMode(t.key);
@@ -2634,7 +2643,7 @@ function AppShellInner({
                       <button
                         key={s.key}
                         onClick={() => {
-                          if (luisGardeActive && s.key !== "verifs") {
+                          if (luisGardeType === "verif" && s.key !== "verifs") {
                             toast("Encore un peu ! Termine tes 3 vérifications de dossier avant de repartir.");
                             return;
                           }
@@ -2676,7 +2685,7 @@ function AppShellInner({
                         <button
                           key={s.key}
                           onClick={() => {
-                            if (luisGardeActive && s.key !== "verifs") {
+                            if (luisGardeType === "verif" && s.key !== "verifs") {
                               toast("Encore un peu ! Termine tes 3 vérifications de dossier avant de repartir.");
                               return;
                             }
@@ -2834,6 +2843,10 @@ function AppShellInner({
                     <button
                       key={s.key}
                       onClick={() => {
+                        if (luisGardeType === "relance" && s.key !== "toutes") {
+                          toast("Encore un peu ! Termine tes 3 relances avant de repartir.");
+                          return;
+                        }
                         setProspectsSub(s.key);
                         setMobileMenuOpen(false);
                       }}
@@ -2979,7 +2992,8 @@ function AppShellInner({
             setMode("suivis");
             setSuivisSub("verifs");
           }}
-          onGardeChange={setLuisGardeActive}
+          onForcerRelance={openProspectsARelancer}
+          onGardeChange={setLuisGardeType}
         />
       )}
       <BilletRappels reservations={allReservations} clients={clients} userEmail={userEmail} />

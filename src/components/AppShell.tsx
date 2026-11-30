@@ -88,6 +88,7 @@ import AcompteAlerteCenter from "@/components/AcompteAlerteCenter";
 import RemarqueEmployeeCenter from "@/components/RemarqueEmployeeCenter";
 import PersonalNudgeAlert from "@/components/PersonalNudgeAlert";
 import LuisAssistant from "@/components/LuisAssistant";
+import RecapHebdoAssistant from "@/components/RecapHebdoAssistant";
 import {
   IconBook,
   IconCalendar,
@@ -2995,6 +2996,9 @@ function AppShellInner({
           onForcerRelance={openProspectsARelancer}
           onGardeChange={setLuisGardeType}
         />
+      )}
+      {(prenom === "Sylvie" || prenom === "Justine") && (
+        <RecapHebdoAssistant userId={userId} monPrenom={prenom} />
       )}
       <BilletRappels reservations={allReservations} clients={clients} userEmail={userEmail} />
       <BilletEnvoiRappels

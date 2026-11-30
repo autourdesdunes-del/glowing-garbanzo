@@ -8,7 +8,7 @@ import {
   reservationsActives,
   avoirUtiliseTotal,
 } from "@/lib/resa";
-import { parseProgrammeLignes } from "@/lib/generatorProgram";
+import { noteBoissonsNonIncluses, parseProgrammeLignes } from "@/lib/generatorProgram";
 import { addDays, todayStr } from "@/lib/dates";
 
 // La police "helvetica" standard de jsPDF n'a pas de glyphe pour l'espace
@@ -192,11 +192,13 @@ function itineraireLignes(
     const lignes: string[] = [];
     jours.forEach((j, i) => {
       lignes.push(`Jour ${i + 1}${j.titre ? ` — ${j.titre}` : ""}`);
-      lignes.push(...parseProgrammeLignes(j.description).map(puce));
+      lignes.push(...noteBoissonsNonIncluses(parseProgrammeLignes(j.description), item.nom).map(puce));
     });
     return lignes;
   }
-  if (item.programme?.trim()) return parseProgrammeLignes(item.programme).map(puce);
+  if (item.programme?.trim()) {
+    return noteBoissonsNonIncluses(parseProgrammeLignes(item.programme), item.nom).map(puce);
+  }
   return [];
 }
 

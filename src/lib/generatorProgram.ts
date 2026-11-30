@@ -787,6 +787,22 @@ export function parseProgrammeLignes(programme: string): string[] {
     });
 }
 
+// Une excursion à Louxor, Assouan, Le Caire ou Abu Simbel (restaurant local
+// en cours de route) n'inclut jamais les boissons au déjeuner, contrairement
+// à une sortie en mer (bateau/île, déjà "buffet à volonté"/"illimité" dans
+// son propre texte) — sans le préciser, le client pense à tort que c'est
+// inclus comme pour le reste du programme. Ajouté automatiquement sur
+// chaque ligne "Pause déjeuner"/"Repas du midi" de ces activités, demande de
+// Mélanie, 2026-11-30 — jamais à ressaisir à la main dans le catalogue.
+export function noteBoissonsNonIncluses(lignes: string[], nomActivite: string): string[] {
+  if (!/louxor|assouan|caire|abu simbel/i.test(nomActivite)) return lignes;
+  return lignes.map((ligne) => {
+    if (!/pause\s*d[ée]jeuner|repas du midi/i.test(ligne)) return ligne;
+    if (/boisson/i.test(ligne)) return ligne;
+    return `${ligne} (boissons non incluses)`;
+  });
+}
+
 // Version détaillée du message — même en-tête, même bloc prix que
 // buildRedactionText (factorisés via enteteSejour/lignePriceLines pour ne
 // jamais diverger), mais insère entre le titre et le prix le déroulé complet
@@ -825,10 +841,10 @@ export function buildRedactionTextDetaille(
     if (estMultiJours && jours.length > 0) {
       jours.forEach((j, i) => {
         parts.push(`Jour ${i + 1}${j.titre ? ` — ${j.titre}` : ""}`);
-        parseProgrammeLignes(j.description).forEach((ligne) => parts.push(ligne));
+        noteBoissonsNonIncluses(parseProgrammeLignes(j.description), l.nom).forEach((ligne) => parts.push(ligne));
       });
     } else if (item?.programme?.trim()) {
-      parseProgrammeLignes(item.programme).forEach((ligne) => parts.push(ligne));
+      noteBoissonsNonIncluses(parseProgrammeLignes(item.programme), l.nom).forEach((ligne) => parts.push(ligne));
     }
 
     parts.push(...lignePriceLines(l, villeClient));

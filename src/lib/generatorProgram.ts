@@ -313,6 +313,20 @@ export function ligneBase(l: Ligne): number {
   return l.prixParPersonne * l.nbPersonnes;
 }
 
+// Détail (adultes/enfants) du supplément GEM d'une ligne — base commune à
+// ligneSupplementGEM (le total) et supplementGEMLignes (le détail affiché
+// dans le message, "20,00€ x 2 adulte(s)" plutôt qu'un total brut qui ne
+// disait pas le prix par personne, demande de Mélanie, 2026-11-30).
+function supplementGEMDetail(l: Ligne): { nbAd: number; nbEnf: number } | null {
+  if (!isGrandEgyptianMuseum(l.siteCaire || "")) return null;
+  if (l.repartition && l.repartition.length > 0) {
+    const nbAd = l.repartition.filter((r) => r.tranche === "adulte").reduce((s, r) => s + r.nb, 0);
+    const nbEnf = l.repartition.filter((r) => r.tranche === "enfant").reduce((s, r) => s + r.nb, 0);
+    return { nbAd, nbEnf };
+  }
+  return { nbAd: l.nbPersonnes || 0, nbEnf: 0 };
+}
+
 // Même supplément que isGrandEgyptianMuseum/resaBrutMontant (resa.ts) :
 // +20€/adulte +10€/enfant, gratuit pour les moins de 3 ans. Une ligne avec
 // répartition (tranches d'âge connues) ne compte que les tranches "adulte"
@@ -321,13 +335,31 @@ export function ligneBase(l: Ligne): number {
 // personnes de la ligne sont comptées comme adultes faute de détail d'âge —
 // best-effort, comme le reste de la Rédaction (cf. parseTrancheAge).
 export function ligneSupplementGEM(l: Ligne): number {
-  if (!isGrandEgyptianMuseum(l.siteCaire || "")) return 0;
-  if (l.repartition && l.repartition.length > 0) {
-    const nbAd = l.repartition.filter((r) => r.tranche === "adulte").reduce((s, r) => s + r.nb, 0);
-    const nbEnf = l.repartition.filter((r) => r.tranche === "enfant").reduce((s, r) => s + r.nb, 0);
-    return nbAd * 20 + nbEnf * 10;
+  const d = supplementGEMDetail(l);
+  if (!d) return 0;
+  return d.nbAd * 20 + d.nbEnf * 10;
+}
+
+// Lignes de message pour le supplément GEM — une ligne par tranche
+// (adulte/enfant) avec le prix unitaire affiché, plutôt qu'un seul total
+// brut qui ne disait pas le montant par personne (vécu : "+ Supplément
+// Grand Egyptian Museum : 40,00€" pour 2 adultes, pas clair que c'est
+// 20€/personne — demande de Mélanie, 2026-11-30).
+function supplementGEMLignes(l: Ligne): string[] {
+  const d = supplementGEMDetail(l);
+  if (!d) return [];
+  const parts: string[] = [];
+  if (d.nbAd > 0) {
+    parts.push(
+      `+ Supplément Grand Egyptian Museum : ${eurosVirgule(20)} par adulte (x${d.nbAd}) = ${eurosVirgule(d.nbAd * 20)}`
+    );
   }
-  return (l.nbPersonnes || 0) * 20;
+  if (d.nbEnf > 0) {
+    parts.push(
+      `+ Supplément Grand Egyptian Museum : ${eurosVirgule(10)} par enfant (x${d.nbEnf}) = ${eurosVirgule(d.nbEnf * 10)}`
+    );
+  }
+  return parts;
 }
 
 export function ligneTotal(l: Ligne): number {
@@ -650,10 +682,7 @@ function lignePriceLines(l: Ligne, villeClient: string): string[] {
   } else {
     parts.push(`${eurosVirgule(l.prixParPersonne)} par personne`);
   }
-  const supplementGEM = ligneSupplementGEM(l);
-  if (supplementGEM > 0) {
-    parts.push(`+ Supplément Grand Egyptian Museum : ${eurosVirgule(supplementGEM)}`);
-  }
+  parts.push(...supplementGEMLignes(l));
   (l.options || []).forEach((o) => {
     if (o.mode === "personne") {
       parts.push(`+ ${o.nom} : ${eurosVirgule(o.prix)} x ${o.quantite} = ${eurosVirgule(o.prix * o.quantite)}`);

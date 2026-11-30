@@ -70,9 +70,9 @@ export type QuotaType = "verif" | "relance";
 export function ligneQuotaExplication(type: QuotaType = "verif"): string {
   if (type === "relance") {
     return pick([
-      "Et comme chaque jour, 3 petites relances à faire — tu gères, j'y crois 💪",
-      "Pour rappel : il te faut 3 relances de prospects par jour.",
-      "Petit rappel du jour : 3 relances à faire, comme d'habitude.",
+      "Et comme chaque jour, 3 relances de prospects par jour minimum — tu gères, j'y crois 💪",
+      "Pour rappel : il te faut 3 relances de prospects par jour minimum.",
+      "Petit rappel du jour : 3 relances par jour minimum, comme d'habitude.",
     ]);
   }
   return pick([

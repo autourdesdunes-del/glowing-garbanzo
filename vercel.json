@@ -35,6 +35,10 @@
     {
       "path": "/api/cron/recap-hebdo-email",
       "schedule": "0 8 * * 1"
+    },
+    {
+      "path": "/api/cron/recap-direction-email",
+      "schedule": "0 8 * * 1"
     }
   ]
 }

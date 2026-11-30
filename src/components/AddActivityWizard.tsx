@@ -290,6 +290,10 @@ export default function AddActivityWizard({
     optionNom: string;
     dateProposee: string;
   } | null>(null);
+  // Alerte (pas un blocage dur, demande de Mélanie 2026-11-30) rappelant de
+  // demander le poids des participants dès qu'on ajoute l'option
+  // "Parachute" — incident réel avec 2 personnes à 180kg à elles deux.
+  const [alertePoidsParachute, setAlertePoidsParachute] = useState(false);
   const [validationError, setValidationError] = useState(false);
   const [showPaxOverride, setShowPaxOverride] = useState(false);
   // Mémorise, par réservation, le dernier texte pax_override généré
@@ -2756,6 +2760,29 @@ export default function AddActivityWizard({
 
     return wrap(
       <>
+        {alertePoidsParachute && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+            <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+              <p className="mb-3 text-sm font-semibold text-[#171717]">⚠️ Poids des participants</p>
+              <p className="mb-4 text-sm leading-relaxed text-[#171717]">
+                Pense à bien demander le poids de chaque participant avant de confirmer le
+                parachute ascensionnel — c&apos;est le prestataire qui l&apos;exige.
+                <br />
+                <br />
+                Tarif : <strong>25 €</strong> en solo, <strong>15 €/pers.</strong> à deux (poids
+                total ≤ 155 kg), <strong>20 €/pers.</strong> à deux si le poids total dépasse 155
+                kg — ajuste le prix ci-dessous en fonction de la réponse.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAlertePoidsParachute(false)}
+                className="w-full rounded-lg bg-[#171717] px-3 py-2.5 text-sm font-medium text-white hover:opacity-90"
+              >
+                J&apos;ai compris
+              </button>
+            </div>
+          </div>
+        )}
         {pendingCroisiereOption && (
           <CroisiereOptionDateModal
             optionNom={pendingCroisiereOption.optionNom}
@@ -2798,11 +2825,19 @@ export default function AddActivityWizard({
                 value={presetsAffiches.includes(o.nom as (typeof OPTIONS_PRESETS)[number]) ? o.nom : "Autre"}
                 onChange={(e) => {
                   const nom = e.target.value === "Autre" ? "" : e.target.value;
+                  if (nom === "Parachute") setAlertePoidsParachute(true);
                   onUpdateOption(
                     r.id,
                     o.id,
                     nom === "Parachute" && !o.prix
-                      ? { nom, prix: 10, quantite: o.quantite || 1 }
+                      ? // 25€ en solo, 15€/pers. de base à 2 (à monter à 20€/pers.
+                        // si le poids total dépasse 155kg, voir l'alerte ci-dessous
+                        // — grille donnée par Mélanie/Hossam, 2026-11-30).
+                        {
+                          nom,
+                          prix: (o.quantite || 1) <= 1 ? 25 : 15,
+                          quantite: o.quantite || 1,
+                        }
                       : // 10 €/pers., comme dans le catalogue (demande de
                         // Mélanie, 2026-09-19) — sans quantite ici, le champ
                         // "Nb participants" affiché par isQuantitePersonne

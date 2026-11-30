@@ -391,6 +391,26 @@ export function computePaiementsDuJour(
         onAnnulerPaye: () => {},
       });
     }
+    // Même logique que repriseRegleeAujourdhui ci-dessus, pour un paiement
+    // prévu marqué réglé depuis cette même popup aujourd'hui — sans ça, la
+    // ligne disparaissait simplement de "à payer" sans jamais apparaître
+    // dans "Encaissés aujourd'hui", contrairement au solde et à la reprise.
+    const prevuRegleAujourdhui = paiementsEtapes.find(
+      (e) => e.client_id === c.id && e.date === todayStr && e.note === "Paiement prévu encaissé"
+    );
+    if (prevuRegleAujourdhui) {
+      encaisses.push({
+        client: c,
+        libelle: prevuRegleAujourdhui.activite_nom
+          ? `Paiement prévu réglé — ${prevuRegleAujourdhui.activite_nom}`
+          : "Paiement prévu réglé",
+        montant: Number(prevuRegleAujourdhui.montant) || 0,
+        paye: true,
+        onMarquerPaye: () => {},
+        onAnnulerPaye: () => {},
+      });
+    }
+
     // Paiement prévu en nombre libre (ex. "80€ à payer" noté à la main dans
     // la fiche client, sans que ce soit un solde ni une reprise) — même
     // logique de priorité que le solde/la reprise ci-dessus : du jour même,

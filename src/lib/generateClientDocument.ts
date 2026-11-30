@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable, { type CellHookData } from "jspdf-autotable";
-import { Client, PaiementEtape, Reservation, ReservationOption, ReservationTarif } from "@/lib/types";
+import { CatalogueItem, CatalogueJour, Client, PaiementEtape, Reservation, ReservationOption, ReservationTarif } from "@/lib/types";
 import {
   participantsFor,
   isGrandEgyptianMuseum,
@@ -8,6 +8,7 @@ import {
   reservationsActives,
   avoirUtiliseTotal,
 } from "@/lib/resa";
+import { parseProgrammeLignes } from "@/lib/generatorProgram";
 import { addDays, todayStr } from "@/lib/dates";
 
 // La police "helvetica" standard de jsPDF n'a pas de glyphe pour l'espace
@@ -161,10 +162,43 @@ function lignesPourReservation(
   return lignes;
 }
 
-// Une ligne du tableau final : soit un en-tête d'activité (date, puis nom,
-// chacun sur sa propre ligne pleine largeur, sans chiffres), soit une ligne
-// de prix normale (tranche, option, transfert...).
-type RowKind = "date" | "nom" | "ligne";
+// Une ligne du tableau final : un en-tête d'activité (date, puis nom,
+// chacun sur sa propre ligne pleine largeur, sans chiffres), le déroulé
+// détaillé en dessous (devis seulement), ou une ligne de prix normale
+// (tranche, option, transfert...).
+type RowKind = "date" | "nom" | "programme" | "ligne";
+
+// Déroulé détaillé d'une réservation — CatalogueItem.programme (format
+// "HH:MM⎟étape" déjà parsé en lignes horaires + puces par parseProgrammeLignes,
+// voir generatorProgram.ts) pour une activité d'un seul jour, ou un bloc
+// "Jour N" par ligne de catalogue_jours (triées par ordre) pour une activité
+// sur plusieurs jours (date_fin renseignée) — même logique que
+// buildRedactionTextDetaille (Rédaction de programme), pour que le devis
+// montre le même déroulé déjà rédigé là-bas plutôt qu'une simple liste de
+// prix sans contexte.
+function itineraireLignes(
+  r: Reservation,
+  catalogue: CatalogueItem[],
+  catalogueJours: Record<string, CatalogueJour[]>
+): string[] {
+  const item = catalogue.find((a) => a.id === r.catalogue_item_id);
+  if (!item) return [];
+  const estMultiJours = !!(r.date_fin && r.date_fin !== r.date_debut);
+  const jours = [...(catalogueJours[item.id] || [])].sort((a, b) => a.ordre - b.ordre);
+  // "*texte" (puce, voir parseProgrammeLignes) devient "• texte" — plus
+  // lisible qu'un astérisque brut sur un document PDF.
+  const puce = (ligne: string) => (ligne.startsWith("*") ? `• ${ligne.slice(1)}` : ligne);
+  if (estMultiJours && jours.length > 0) {
+    const lignes: string[] = [];
+    jours.forEach((j, i) => {
+      lignes.push(`Jour ${i + 1}${j.titre ? ` — ${j.titre}` : ""}`);
+      lignes.push(...parseProgrammeLignes(j.description).map(puce));
+    });
+    return lignes;
+  }
+  if (item.programme?.trim()) return parseProgrammeLignes(item.programme).map(puce);
+  return [];
+}
 
 export function generateClientDocument(
   docType: "devis" | "facture",
@@ -172,7 +206,17 @@ export function generateClientDocument(
   reservations: Reservation[],
   resaOptions: Record<string, ReservationOption[]>,
   resaTarifs: Record<string, ReservationTarif[]> = {},
-  paiementsEtapes: PaiementEtape[] = []
+  paiementsEtapes: PaiementEtape[] = [],
+  // Déroulé détaillé de chaque activité (catalogue + catalogue_jours pour
+  // le multi-jours) — uniquement affiché sur un devis (jamais une facture,
+  // document transactionnel qui n'a pas besoin de l'itinéraire). Optionnels
+  // pour ne rien casser chez un appelant qui ne les aurait pas encore
+  // branchés — le devis reste alors juste la liste de prix, comme avant.
+  // Demande de Mélanie, 2026-11-30 : rendre le devis plus parlant avec le
+  // programme déjà rédigé dans la Rédaction de programme, pas juste des
+  // lignes de prix sans contexte.
+  catalogue: CatalogueItem[] = [],
+  catalogueJours: Record<string, CatalogueJour[]> = {}
 ) {
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   let y = MARGIN;
@@ -271,6 +315,14 @@ export function generateClientDocument(
     rowKinds.push("nom");
     body.push([{ content: r.nom_activite || "Activité sans nom", colSpan: 4 }]);
 
+    if (docType === "devis") {
+      const itineraire = itineraireLignes(r, catalogue, catalogueJours);
+      if (itineraire.length > 0) {
+        rowKinds.push("programme");
+        body.push([{ content: itineraire.join("\n"), colSpan: 4 }]);
+      }
+    }
+
     const lignes = lignesPourReservation(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []);
     lignes.forEach((l) => {
       totalHT += l.montantHT;
@@ -322,6 +374,16 @@ export function generateClientDocument(
         data.cell.styles.fontSize = 9.5;
         data.cell.styles.lineWidth = 0;
         data.cell.styles.cellPadding = { top: 0.3, right: 2.6, bottom: 1.8, left: 2.6 };
+      } else if (kind === "programme") {
+        // Déroulé détaillé : plus petit, grisé, légèrement en retrait sous
+        // le nom de l'activité — se distingue du nom (gras, noir) et des
+        // lignes de prix (fond blanc, bordures) sans attirer plus l'œil
+        // que les montants, qui restent l'information principale du devis.
+        data.cell.styles.fontStyle = "normal";
+        data.cell.styles.textColor = [110, 100, 90];
+        data.cell.styles.fontSize = 7.8;
+        data.cell.styles.lineWidth = 0;
+        data.cell.styles.cellPadding = { top: 0, right: 2.6, bottom: 2.4, left: 6 };
       } else if (kind === "ligne" && data.column.index === 0) {
         data.cell.styles.cellPadding = { top: 2.6, right: 2.6, bottom: 2.6, left: 7 };
         data.cell.styles.textColor = [70, 70, 70];

@@ -7,6 +7,7 @@ import {
   AssouanVerification,
   BusEscalation,
   CatalogueItem,
+  CatalogueJour,
   CatalogueOption,
   CatalogueTarif,
   CatalogueTransfertTarif,
@@ -73,6 +74,7 @@ export default function ClientDetail({
   onDeleteClientById,
   canSeeMargins,
   catalogue,
+  catalogueJours,
   catalogueTarifs,
   transfertTarifs,
   catalogueOptions,
@@ -94,6 +96,11 @@ export default function ClientDetail({
   onDeleteClientById: (id: string) => Promise<boolean> | void;
   canSeeMargins: boolean;
   catalogue: CatalogueItem[];
+  // Déroulé "Jour 1 / Jour 2..." des activités multi-jours — pour que le
+  // devis PDF (generateClientDocument) puisse afficher l'itinéraire complet
+  // en plus des prix, même déroulé que celui rédigé dans le Générateur de
+  // programme. Optionnel pour ne rien casser si jamais non fourni.
+  catalogueJours?: Record<string, CatalogueJour[]>;
   catalogueTarifs: Record<string, CatalogueTarif[]>;
   transfertTarifs: Record<string, CatalogueTransfertTarif[]>;
   catalogueOptions: Record<string, CatalogueOption[]>;
@@ -1860,7 +1867,7 @@ export default function ClientDetail({
     }
     setGeneratingDoc(docType);
     try {
-      generateClientDocument(docType, client, reservations, resaOptions, resaTarifs, paiementsEtapes);
+      generateClientDocument(docType, client, reservations, resaOptions, resaTarifs, paiementsEtapes, catalogue, catalogueJours);
     } finally {
       setGeneratingDoc(null);
     }

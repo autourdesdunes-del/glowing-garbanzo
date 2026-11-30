@@ -874,7 +874,7 @@ export default function RedactionProgramView({
     setSaving(false);
     toast(`${lignes.length} activité(s) ajoutée(s) au dossier.`, "success");
     if (genererDevisApres && clientSelectionne) {
-      generateClientDocument("devis", clientSelectionne, reservationsInserees, resaOptionsInserees);
+      generateClientDocument("devis", clientSelectionne, reservationsInserees, resaOptionsInserees, undefined, undefined, catalogue, catalogueJours);
     }
     // Une fois enregistré dans le vrai dossier, le brouillon local n'a plus
     // de raison d'être repris — sinon la prochaine ouverture de l'onglet
@@ -967,7 +967,7 @@ export default function RedactionProgramView({
       }
       if (optionsLigne.length) resaOptionsInserees[inserted.id] = optionsLigne;
     }
-    generateClientDocument("devis", tempClient as Client, reservationsInserees, resaOptionsInserees);
+    generateClientDocument("devis", tempClient as Client, reservationsInserees, resaOptionsInserees, undefined, undefined, catalogue, catalogueJours);
     // Dossier jamais destiné à rester — supprimé aussitôt le PDF généré,
     // rien ne doit en subsister dans le CRM.
     await supabase.from("reservation_options").delete().in("reservation_id", tempReservationIds);

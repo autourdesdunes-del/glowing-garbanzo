@@ -3441,6 +3441,7 @@ function AppShellInner({
                   onDeleteClientById={deleteClient}
                   canSeeMargins={effectiveIsDirection}
                   catalogue={catalogue}
+                  catalogueJours={catalogueJours}
                   catalogueTarifs={catalogueTarifs}
                   transfertTarifs={transfertTarifs}
                   catalogueOptions={catalogueOptions}

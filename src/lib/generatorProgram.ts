@@ -1,4 +1,4 @@
-import { CatalogueItem } from "@/lib/types";
+import { CatalogueItem, CatalogueJour } from "@/lib/types";
 import { agesLabel, isGrandEgyptianMuseum, normalizeJoursDisponibles } from "@/lib/resa";
 
 // Moteur de suggestion du Générateur de programme (GeneratorView.tsx) —
@@ -590,6 +590,118 @@ export function buildProgrammeText(
 // et eurosVirgule ("25,00€") au lieu de euros ("25 euros"). Même logique de
 // tri chronologique et de libellé "Jour N" quand la date d'une ligne est
 // inconnue (cf. buildProgrammeText).
+// Titre d'une ligne ("→ Nom (créneau)" ou "→ Nom (site du Caire)") — factorisé
+// pour être identique entre la version courte (buildRedactionText) et la
+// version détaillée (buildRedactionTextDetaille).
+function ligneTitre(l: Ligne): string {
+  return l.creneau ? `${l.nom} (${l.creneau})` : l.siteCaire ? `${l.nom} (${l.siteCaire})` : l.nom;
+}
+
+// Bloc prix d'une ligne (par personne / par tranche d'âge / forfait groupe /
+// véhicules, supplément GEM, options, remise, taxe de transfert, total) —
+// identique entre les deux versions du message, factorisé pour ne jamais
+// diverger entre elles (une seule logique de calcul/affichage à maintenir).
+function lignePriceLines(l: Ligne, villeClient: string): string[] {
+  const parts: string[] = [];
+  if (l.estTaxeSeule) {
+    // Rien de plus : le total en bas suffit, pas de "X€ par personne" ni
+    // de ligne "+ Taxe de transfert" qui doublonnerait le même montant.
+  } else if (l.vehicules && l.vehicules.length > 0) {
+    l.vehicules
+      .filter((v) => v.nb > 0)
+      .forEach((v) => {
+        parts.push(`${eurosVirgule(v.pu)} par ${v.label} (x${v.nb})`);
+      });
+  } else if (l.transfertVehicule) {
+    parts.push(`${l.transfertVehicule.label} : ${eurosVirgule(l.transfertVehicule.prix)}`);
+  } else if (l.groupe) {
+    parts.push(`Forfait de base (${l.groupe.basePax} pers.) : ${eurosVirgule(l.groupe.base)}`);
+    if (l.groupe.extra1 > 0) {
+      parts.push(
+        `+ ${eurosVirgule(l.groupe.prixExtra1)} x ${l.groupe.extra1} pers. supp. = ${eurosVirgule(l.groupe.extra1 * l.groupe.prixExtra1)}`
+      );
+    }
+    if (l.groupe.extraEnfants > 0) {
+      parts.push(
+        `+ ${eurosVirgule(l.groupe.prixExtraEnfant)} x ${l.groupe.extraEnfants} enfant(s) supp. = ${eurosVirgule(l.groupe.extraEnfants * l.groupe.prixExtraEnfant)}`
+      );
+    }
+  } else if (l.repartition && l.repartition.length > 0) {
+    // Nom générique de la tranche (pas le libellé "_age" du catalogue,
+    // ex. "4 à 10 ans") : les âges précis sont déjà donnés une seule fois
+    // dans l'en-tête du séjour — les répéter à chaque activité (et avec
+    // des bornes différentes d'une activité à l'autre pour les mêmes
+    // enfants) prêtait à confusion plutôt que d'aider.
+    const NOM_TRANCHE: Record<RepartitionLigne["tranche"], string> = {
+      adulte: "adulte",
+      enfant: "enfant",
+      enfant_3ans: "enfant 3 ans",
+      bebe: "bébé",
+      accompagnateur: "accompagnateur",
+    };
+    // Une tranche à 0 (ex. accompagnateur ajouté puis retiré en repassant
+    // son compteur à 0 plutôt que via le ✕) ne doit jamais apparaître
+    // dans le message — rien à facturer, rien à écrire.
+    l.repartition
+      .filter((r) => r.nb > 0)
+      .forEach((r) => {
+        parts.push(`${eurosVirgule(r.pu)} par ${NOM_TRANCHE[r.tranche]} (x${r.nb})`);
+      });
+  } else {
+    parts.push(`${eurosVirgule(l.prixParPersonne)} par personne`);
+  }
+  const supplementGEM = ligneSupplementGEM(l);
+  if (supplementGEM > 0) {
+    parts.push(`+ Supplément Grand Egyptian Museum : ${eurosVirgule(supplementGEM)}`);
+  }
+  (l.options || []).forEach((o) => {
+    if (o.mode === "personne") {
+      parts.push(`+ ${o.nom} : ${eurosVirgule(o.prix)} x ${o.quantite} = ${eurosVirgule(o.prix * o.quantite)}`);
+    } else {
+      parts.push(`+ ${o.nom} : ${eurosVirgule(o.prix)}`);
+    }
+  });
+  if (l.remise > 0) parts.push(`Remise -${eurosVirgule(l.remise)} (${l.remiseLabel || "geste commercial"})`);
+  if (l.taxeTransfert > 0 && !l.estTaxeSeule) {
+    parts.push(`Taxe de transfert${villeClient ? ` ${villeClient}` : ""} : ${eurosVirgule(l.taxeTransfert)}`);
+  }
+  parts.push(`➡️ Total : ${eurosVirgule(ligneTotal(l))}`);
+  return parts;
+}
+
+// En-tête commun aux deux versions du message (titre séjour, nb de
+// personnes, hôtel) — factorisé pour ne jamais diverger entre elles.
+function enteteSejour(moisLabel: string, nbAdultes: number, nbEnfants: number, hotel: string, agesEnfants: string) {
+  const parts: string[] = [];
+  parts.push("Voici le programme de visite que nous pouvons vous proposer :");
+  parts.push("");
+  parts.push(`Séjour ${moisLabel || "—"} :`);
+  const personnesLabel =
+    `${nbAdultes} adulte${nbAdultes > 1 ? "s" : ""}` +
+    (nbEnfants > 0 ? `, ${nbEnfants} enfant${nbEnfants > 1 ? "s" : ""}${agesLabel(agesEnfants)}` : "");
+  parts.push(personnesLabel);
+  if (hotel) parts.push(`hôtel : ${hotel}`);
+  return parts;
+}
+
+// Trie les lignes par date, pour les deux versions du message.
+function lignesTriees(lignes: Ligne[]): Ligne[] {
+  return [...lignes]
+    .filter((l) => l.nom.trim())
+    .sort((a, b) => (a.date || "9999-99-99").localeCompare(b.date || "9999-99-99"));
+}
+
+// Date d'une ligne ("📍Du X au Y" / "📍X" / "📍<jour indéfini>") — factorisé
+// pour les deux versions du message.
+function ligneDateLabel(l: Ligne, catalogue: CatalogueItem[], jourIndefiniCompteur: number): string {
+  if (l.date && l.dateFin && l.dateFin !== l.date) {
+    return `📍Du ${fmtDDMonthAvecJour(l.date)} au ${fmtDDMonthAvecJour(l.dateFin)}`;
+  }
+  if (l.date) return `📍${fmtDDMonthAvecJour(l.date)}`;
+  const item = catalogue.find((a) => a.id === l.catalogueItemId);
+  return `📍${libelleJourIndefini(item, jourIndefiniCompteur)}`;
+}
+
 export function buildRedactionText(
   moisLabel: string,
   nbAdultes: number,
@@ -600,102 +712,99 @@ export function buildRedactionText(
   agesEnfants: string = "",
   villeClient: string = ""
 ) {
-  const parts: string[] = [];
-  parts.push("Voici le programme de visite que nous pouvons vous proposer :");
-  parts.push("");
-  parts.push(`Séjour ${moisLabel || "—"} :`);
-  const personnesLabel =
-    `${nbAdultes} adulte${nbAdultes > 1 ? "s" : ""}` +
-    (nbEnfants > 0 ? `, ${nbEnfants} enfant${nbEnfants > 1 ? "s" : ""}${agesLabel(agesEnfants)}` : "");
-  parts.push(personnesLabel);
-  if (hotel) parts.push(`hôtel : ${hotel}`);
+  const parts = enteteSejour(moisLabel, nbAdultes, nbEnfants, hotel, agesEnfants);
 
-  const sorted = [...lignes]
-    .filter((l) => l.nom.trim())
-    .sort((a, b) => (a.date || "9999-99-99").localeCompare(b.date || "9999-99-99"));
+  const sorted = lignesTriees(lignes);
 
   let jourIndefiniCompteur = 0;
   sorted.forEach((l) => {
     parts.push("");
-    if (l.date && l.dateFin && l.dateFin !== l.date) {
-      parts.push(`📍Du ${fmtDDMonthAvecJour(l.date)} au ${fmtDDMonthAvecJour(l.dateFin)}`);
-    } else if (l.date) {
-      parts.push(`📍${fmtDDMonthAvecJour(l.date)}`);
-    } else {
-      jourIndefiniCompteur += 1;
-      const item = catalogue.find((a) => a.id === l.catalogueItemId);
-      parts.push(`📍${libelleJourIndefini(item, jourIndefiniCompteur)}`);
-    }
-    parts.push(`→ ${l.creneau ? `${l.nom} (${l.creneau})` : l.siteCaire ? `${l.nom} (${l.siteCaire})` : l.nom}`);
-    if (l.estTaxeSeule) {
-      // Rien de plus : le total en bas suffit, pas de "X€ par personne" ni
-      // de ligne "+ Taxe de transfert" qui doublonnerait le même montant.
-    } else if (l.vehicules && l.vehicules.length > 0) {
-      l.vehicules
-        .filter((v) => v.nb > 0)
-        .forEach((v) => {
-          parts.push(`${eurosVirgule(v.pu)} par ${v.label} (x${v.nb})`);
-        });
-    } else if (l.transfertVehicule) {
-      parts.push(`${l.transfertVehicule.label} : ${eurosVirgule(l.transfertVehicule.prix)}`);
-    } else if (l.groupe) {
-      parts.push(`Forfait de base (${l.groupe.basePax} pers.) : ${eurosVirgule(l.groupe.base)}`);
-      if (l.groupe.extra1 > 0) {
-        parts.push(
-          `+ ${eurosVirgule(l.groupe.prixExtra1)} x ${l.groupe.extra1} pers. supp. = ${eurosVirgule(l.groupe.extra1 * l.groupe.prixExtra1)}`
-        );
-      }
-      if (l.groupe.extraEnfants > 0) {
-        parts.push(
-          `+ ${eurosVirgule(l.groupe.prixExtraEnfant)} x ${l.groupe.extraEnfants} enfant(s) supp. = ${eurosVirgule(l.groupe.extraEnfants * l.groupe.prixExtraEnfant)}`
-        );
-      }
-    } else if (l.repartition && l.repartition.length > 0) {
-      // Nom générique de la tranche (pas le libellé "_age" du catalogue,
-      // ex. "4 à 10 ans") : les âges précis sont déjà donnés une seule fois
-      // dans l'en-tête du séjour — les répéter à chaque activité (et avec
-      // des bornes différentes d'une activité à l'autre pour les mêmes
-      // enfants) prêtait à confusion plutôt que d'aider.
-      const NOM_TRANCHE: Record<RepartitionLigne["tranche"], string> = {
-        adulte: "adulte",
-        enfant: "enfant",
-        enfant_3ans: "enfant 3 ans",
-        bebe: "bébé",
-        accompagnateur: "accompagnateur",
-      };
-      // Une tranche à 0 (ex. accompagnateur ajouté puis retiré en repassant
-      // son compteur à 0 plutôt que via le ✕) ne doit jamais apparaître
-      // dans le message — rien à facturer, rien à écrire.
-      l.repartition
-        .filter((r) => r.nb > 0)
-        .forEach((r) => {
-          parts.push(`${eurosVirgule(r.pu)} par ${NOM_TRANCHE[r.tranche]} (x${r.nb})`);
-        });
-    } else {
-      parts.push(`${eurosVirgule(l.prixParPersonne)} par personne`);
-    }
-    const supplementGEM = ligneSupplementGEM(l);
-    if (supplementGEM > 0) {
-      parts.push(`+ Supplément Grand Egyptian Museum : ${eurosVirgule(supplementGEM)}`);
-    }
-    (l.options || []).forEach((o) => {
-      if (o.mode === "personne") {
-        parts.push(`+ ${o.nom} : ${eurosVirgule(o.prix)} x ${o.quantite} = ${eurosVirgule(o.prix * o.quantite)}`);
-      } else {
-        parts.push(`+ ${o.nom} : ${eurosVirgule(o.prix)}`);
-      }
-    });
-    if (l.remise > 0) parts.push(`Remise -${eurosVirgule(l.remise)} (${l.remiseLabel || "geste commercial"})`);
-    if (l.taxeTransfert > 0 && !l.estTaxeSeule) {
-      parts.push(`Taxe de transfert${villeClient ? ` ${villeClient}` : ""} : ${eurosVirgule(l.taxeTransfert)}`);
-    }
-    parts.push(`➡️ Total : ${eurosVirgule(ligneTotal(l))}`);
+    if (!l.date) jourIndefiniCompteur += 1;
+    parts.push(ligneDateLabel(l, catalogue, jourIndefiniCompteur));
+    parts.push(`→ ${ligneTitre(l)}`);
+    parts.push(...lignePriceLines(l, villeClient));
   });
 
   // Toujours terminer le message par une question ouverte — demandé par
   // Mélanie le 2026-09-13 : le programme est une proposition à ajuster
   // avec le client, pas un devis figé, et une relance sans question
   // ouverte reste souvent sans réponse.
+  parts.push("");
+  parts.push("Qu'en pensez-vous ?");
+
+  return parts.join("\n");
+}
+
+// Déroulé horaire d'une activité catalogue sur une seule journée
+// (CatalogueItem.programme) : une ligne par étape, au format
+// "HH:MM⎟texte" (horaire précis, transport/logistique) ou "-⎟texte" (élément
+// du programme sur place, sans horaire) — les deux séparateurs "⎟"/"⎜"
+// cohabitent en base selon qui a saisi, jamais de sens différent entre eux.
+// Une ligne avec horaire s'affiche telle quelle ; une ligne "-" s'affiche en
+// puce "*texte" — format demandé par Mélanie pour la Rédaction détaillée,
+// 2026-11-30.
+export function parseProgrammeLignes(programme: string): string[] {
+  return (programme || "")
+    .split("\n")
+    .map((ligne) => ligne.trim())
+    .filter(Boolean)
+    .map((ligne) => {
+      const m = ligne.match(/^([^⎟⎜]*)[⎟⎜](.*)$/);
+      if (!m) return ligne;
+      const prefixe = m[1].trim();
+      const texte = m[2].trim();
+      const estHoraire = /^\d{1,2}[:h]\d{2}$/.test(prefixe);
+      return estHoraire ? texte : `*${texte}`;
+    });
+}
+
+// Version détaillée du message — même en-tête, même bloc prix que
+// buildRedactionText (factorisés via enteteSejour/lignePriceLines pour ne
+// jamais diverger), mais insère entre le titre et le prix le déroulé complet
+// de l'activité : CatalogueItem.programme pour une activité d'un seul jour,
+// ou CatalogueJour (un "Jour N" par ligne de catalogueJours, triées par
+// ordre) pour un circuit/activité sur plusieurs jours (ex. Louxor 2 jours
+// Montgolfière). Rien à saisir en plus : cette donnée existe déjà sur la
+// quasi-totalité du catalogue (programme rempli sur 63/91 items, jours
+// détaillés sur les 12 activités multi-jours), demande de Mélanie,
+// 2026-11-30.
+export function buildRedactionTextDetaille(
+  moisLabel: string,
+  nbAdultes: number,
+  nbEnfants: number,
+  hotel: string,
+  lignes: Ligne[],
+  catalogue: CatalogueItem[],
+  catalogueJours: Record<string, CatalogueJour[]>,
+  agesEnfants: string = "",
+  villeClient: string = ""
+) {
+  const parts = enteteSejour(moisLabel, nbAdultes, nbEnfants, hotel, agesEnfants);
+
+  const sorted = lignesTriees(lignes);
+
+  let jourIndefiniCompteur = 0;
+  sorted.forEach((l) => {
+    parts.push("");
+    if (!l.date) jourIndefiniCompteur += 1;
+    parts.push(ligneDateLabel(l, catalogue, jourIndefiniCompteur));
+    parts.push(`→ ${ligneTitre(l)}`);
+
+    const item = catalogue.find((a) => a.id === l.catalogueItemId);
+    const estMultiJours = !!(l.date && l.dateFin && l.dateFin !== l.date);
+    const jours = item ? [...(catalogueJours[item.id] || [])].sort((a, b) => a.ordre - b.ordre) : [];
+    if (estMultiJours && jours.length > 0) {
+      jours.forEach((j, i) => {
+        parts.push(`Jour ${i + 1}${j.titre ? ` — ${j.titre}` : ""}`);
+        parseProgrammeLignes(j.description).forEach((ligne) => parts.push(ligne));
+      });
+    } else if (item?.programme?.trim()) {
+      parseProgrammeLignes(item.programme).forEach((ligne) => parts.push(ligne));
+    }
+
+    parts.push(...lignePriceLines(l, villeClient));
+  });
+
   parts.push("");
   parts.push("Qu'en pensez-vous ?");
 

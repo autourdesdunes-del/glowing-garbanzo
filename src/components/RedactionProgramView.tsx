@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   CatalogueItem,
+  CatalogueJour,
   CatalogueOption,
   CatalogueTransfertTarif,
   Client,
@@ -23,6 +24,7 @@ import DuplicateClientModal from "@/components/DuplicateClientModal";
 import { useToast } from "@/components/ToastProvider";
 import {
   buildRedactionText,
+  buildRedactionTextDetaille,
   datesInRange,
   eurosVirgule,
   excluTaxeTransfertHurghada,
@@ -90,6 +92,7 @@ export default function RedactionProgramView({
   catalogue,
   clients,
   catalogueOptions,
+  catalogueJours,
   transfertTarifs,
   onCreateClient,
   onDeleteClient,
@@ -98,6 +101,13 @@ export default function RedactionProgramView({
   catalogue: CatalogueItem[];
   clients: Client[];
   catalogueOptions: Record<string, CatalogueOption[]>;
+  // Déroulé "Jour 1 / Jour 2..." des activités sur plusieurs jours (Louxor
+  // Montgolfière, croisières...) — nécessaire pour le mode "Programme
+  // détaillé" (buildRedactionTextDetaille). Optionnel pour ne pas casser un
+  // appelant qui ne l'aurait pas encore branché (retombe sur le déroulé
+  // d'un seul jour, CatalogueItem.programme, pour les activités multi-jours
+  // dans ce cas).
+  catalogueJours?: Record<string, CatalogueJour[]>;
   transfertTarifs: Record<string, CatalogueTransfertTarif[]>;
   // Jusqu'ici impossible de rédiger un programme pour un lead qui
   // n'existait pas encore dans le CRM — il fallait d'abord aller le créer
@@ -649,11 +659,32 @@ export default function RedactionProgramView({
     [moisLabel, adultes, enfants, hotel, lignes, catalogue, agesEnfants, villeClient]
   );
 
+  // Programme détaillé (déroulé complet de chaque activité, demande de
+  // Mélanie 2026-11-30) à côté du message court habituel — deux onglets,
+  // voir modeMessage plus bas.
+  const [modeMessage, setModeMessage] = useState<"simple" | "detaille">("simple");
+  const texteDetaille = useMemo(
+    () =>
+      buildRedactionTextDetaille(
+        moisLabel,
+        adultes,
+        enfants,
+        hotel,
+        lignes,
+        catalogue,
+        catalogueJours || {},
+        agesEnfants,
+        villeClient
+      ),
+    [moisLabel, adultes, enfants, hotel, lignes, catalogue, catalogueJours, agesEnfants, villeClient]
+  );
+  const texteActif = modeMessage === "detaille" ? texteDetaille : texte;
+
   const totalGeneral = lignes.reduce((s, l) => s + ligneTotal(l), 0);
 
   const copyTexte = async () => {
     try {
-      await navigator.clipboard.writeText(texte);
+      await navigator.clipboard.writeText(texteActif);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -1509,8 +1540,32 @@ export default function RedactionProgramView({
               Total : {eurosVirgule(totalGeneral)}
             </span>
           </div>
+          <div className="mb-2 flex gap-1.5">
+            <button
+              type="button"
+              onClick={() => setModeMessage("simple")}
+              className={`rounded-md px-3 py-1 text-xs font-medium ${
+                modeMessage === "simple"
+                  ? "bg-[#171717] text-white"
+                  : "border border-neutral-300 text-neutral-600 hover:bg-[#fafafa]"
+              }`}
+            >
+              Version actuelle
+            </button>
+            <button
+              type="button"
+              onClick={() => setModeMessage("detaille")}
+              className={`rounded-md px-3 py-1 text-xs font-medium ${
+                modeMessage === "detaille"
+                  ? "bg-[#171717] text-white"
+                  : "border border-neutral-300 text-neutral-600 hover:bg-[#fafafa]"
+              }`}
+            >
+              Programme détaillé
+            </button>
+          </div>
           <pre className="whitespace-pre-wrap rounded-md bg-[#fafafa] p-3 font-sans text-sm text-[#171717]">
-            {texte}
+            {texteActif}
           </pre>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button

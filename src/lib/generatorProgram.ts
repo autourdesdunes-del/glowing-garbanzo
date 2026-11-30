@@ -714,7 +714,7 @@ function enteteSejour(moisLabel: string, nbAdultes: number, nbEnfants: number, h
 }
 
 // Trie les lignes par date, pour les deux versions du message.
-function lignesTriees(lignes: Ligne[]): Ligne[] {
+export function lignesTriees(lignes: Ligne[]): Ligne[] {
   return [...lignes]
     .filter((l) => l.nom.trim())
     .sort((a, b) => (a.date || "9999-99-99").localeCompare(b.date || "9999-99-99"));

@@ -34,6 +34,7 @@ import {
   Ligne,
   LigneOption,
   ligneTotal,
+  lignesTriees,
   moisLabelFromDates,
   nextLigneId,
   parseDureeJours,
@@ -828,7 +829,10 @@ export default function RedactionProgramView({
     }
     const reservationsInserees: Reservation[] = [];
     const resaOptionsInserees: Record<string, ReservationOption[]> = {};
-    for (const l of lignes) {
+    // Triées par date avant insertion — sinon les activités apparaissaient
+    // dans le devis dans l'ordre où elles ont été ajoutées à l'écran, pas
+    // dans l'ordre chronologique du séjour (demande de Mélanie, 2026-11-30).
+    for (const l of lignesTriees(lignes)) {
       const item = catalogue.find((a) => a.id === l.catalogueItemId);
       const champsLigne = champsReservationPourLigne(l, item, villeClient);
       const { data: inserted, error } = await supabase
@@ -888,8 +892,22 @@ export default function RedactionProgramView({
       toast("Ajoute au moins une activité au programme.");
       return;
     }
-    if (!devisNom.trim() || !devisWhatsapp.trim()) {
-      toast("Le nom et le WhatsApp sont nécessaires pour le devis.");
+    if (!devisNom.trim()) {
+      toast("Le nom est nécessaire pour le devis.");
+      return;
+    }
+    // Mêmes garde-fous que addToClient — sans ça, une activité Caire sans
+    // site choisi (donc sans supplément GEM) ou une demi-journée sans
+    // créneau partait quand même dans le devis, silencieusement incomplète
+    // (demande de Mélanie, 2026-11-30).
+    const ligneSansCreneauDevis = lignes.find((l) => l.creneau !== undefined && !l.creneau);
+    if (ligneSansCreneauDevis) {
+      toast(`Choisis le créneau (matin / après-midi / coucher de soleil) de "${ligneSansCreneauDevis.nom}" avant de générer le devis.`);
+      return;
+    }
+    const ligneSansSiteCaireDevis = lignes.find((l) => l.siteCaire !== undefined && !l.siteCaire);
+    if (ligneSansSiteCaireDevis) {
+      toast(`Choisis le site visité au Caire de "${ligneSansSiteCaireDevis.nom}" avant de générer le devis.`);
       return;
     }
     setDevisGenerating(true);
@@ -903,6 +921,9 @@ export default function RedactionProgramView({
         hotel: devisHotel.trim(),
         date_debut: devisDateDebut || null,
         date_fin: devisDateFin || null,
+        adultes,
+        enfants,
+        ages_enfants: agesEnfants,
         statut: "Prospect",
       })
       .select()
@@ -916,7 +937,8 @@ export default function RedactionProgramView({
     const tempReservationIds: string[] = [];
     const reservationsInserees: Reservation[] = [];
     const resaOptionsInserees: Record<string, ReservationOption[]> = {};
-    for (const l of lignes) {
+    // Triées par date — même correctif que addToClient ci-dessus.
+    for (const l of lignesTriees(lignes)) {
       const item = catalogue.find((a) => a.id === l.catalogueItemId);
       const champsLigne = champsReservationPourLigne(l, item, villeClientDevis);
       const { data: inserted, error } = await supabase
@@ -1626,7 +1648,7 @@ export default function RedactionProgramView({
                 />
               </label>
               <label className="block text-xs text-neutral-500">
-                WhatsApp *
+                WhatsApp (optionnel)
                 <input
                   type="text"
                   value={devisWhatsapp}

@@ -39,12 +39,19 @@ export async function POST(request: Request) {
 
   try {
     const resend = new Resend(apiKey);
-    await resend.emails.send({
-      from: "Autour des Dunes CRM <onboarding@resend.dev>",
+    // "onboarding@resend.dev" (domaine de test Resend) ne délivre qu'à
+    // l'adresse du compte Resend lui-même — jamais à MELANIE_ALERT_EMAIL,
+    // ce qui faisait échouer cet email en silence depuis toujours (403
+    // jamais vérifié ci-dessous, constaté le 2026-11-30 avec le récap
+    // hebdo qui a le même souci). Domaine autourdesduneshurghada.com
+    // vérifié dans Resend depuis le 2026-11-03 : on l'utilise à la place.
+    const { error } = await resend.emails.send({
+      from: "Autour des Dunes CRM <crm@autourdesduneshurghada.com>",
       to: MELANIE_ALERT_EMAIL,
       subject: `Nouvelle demande de congé — ${employeNom}`,
       text: `${employeNom} a demandé un congé ${periode}.${motif ? `\n\nMotif : ${motif}` : ""}\n\nÀ valider dans le CRM (Planning équipe > Congés).`,
     });
+    if (error) return Response.json({ ok: false, error: error.message }, { status: 502 });
     return Response.json({ ok: true });
   } catch {
     return Response.json({ ok: false }, { status: 500 });

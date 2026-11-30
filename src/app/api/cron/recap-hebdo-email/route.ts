@@ -108,13 +108,23 @@ export async function GET(request: Request) {
     }
 
     const data = await construireRecap(admin, prenom);
-    await resend.emails.send({
-      from: "Autour des Dunes CRM <onboarding@resend.dev>",
+    // "onboarding@resend.dev" (domaine de test Resend) ne délivre qu'à
+    // l'adresse du compte Resend lui-même, jamais à profil.email ni à
+    // MELANIE_ALERT_EMAIL — 403 silencieux car .send() ne lève jamais
+    // d'exception sur une erreur API, il faut lire `error` explicitement
+    // (bug constaté le 2026-11-30, jamais vérifié jusqu'ici). Domaine
+    // autourdesduneshurghada.com vérifié dans Resend : on l'utilise.
+    const { error } = await resend.emails.send({
+      from: "Autour des Dunes CRM <crm@autourdesduneshurghada.com>",
       to: profil.email,
       cc: MELANIE_ALERT_EMAIL,
       subject: `Ton récap de la semaine (${fmtDDMM(data.recapDebut)} au ${fmtDDMM(data.recapFin)}) — ${data.points} points`,
       html: construireHtml(prenom, data),
     });
+    if (error) {
+      resultats.push({ prenom, ok: false, error: error.message });
+      continue;
+    }
 
     if (etat) {
       await admin.from("recap_hebdo_etat").update({ email_envoye: true }).eq("id", etat.id);

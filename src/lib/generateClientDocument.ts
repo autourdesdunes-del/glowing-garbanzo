@@ -38,9 +38,11 @@ const RAISON_SOCIALE = "Autour Des Dunes Hurghada for Tourism Management and Mar
 const ADRESSE_LEGALE = "Red Sea – Hurghada, Flat No. 17, 3rd Floor, Aldau Heights, Elmohamady Square, Égypte";
 const TRN_EGYPTIEN = "758172326";
 
-// Durée de validité affichée sur un devis (voir retour de Mélanie du
-// 31/08/2026) — au-delà, les tarifs/disponibilités ne sont plus garantis.
-const DEVIS_VALIDITE_JOURS = 15;
+// Durée de validité affichée sur un devis — au-delà, les tarifs/
+// disponibilités ne sont plus garantis. 15 jours (retour de Mélanie du
+// 31/08/2026) jugé trop court à l'usage, passé à 1 mois, demande de
+// Mélanie, 2026-11-30.
+const DEVIS_VALIDITE_JOURS = 30;
 
 // Numéro de document lisible (ex. F26-08-473) : année-mois + un suffixe basé
 // sur l'heure de génération. Pas de compteur séquentiel en base aujourd'hui
@@ -131,11 +133,30 @@ function lignesPourReservation(
     lignes.push({ label: "Transfert", quantite: 1, puVente: transfert, montantHT: transfert });
   }
 
+  // Deux lignes distinctes nommément plutôt qu'un total "Suppléments (île /
+  // site)" — ce raccourci ne disait rien de concret au client (vécu :
+  // Mélanie elle-même ne comprenait plus à quoi ça correspondait en
+  // relisant un devis, 2026-11-30). Même intitulé que le message WhatsApp
+  // (buildRedactionText/Detaille), par adulte/enfant comme les autres
+  // lignes de prix du tableau.
   const supplementIle = r.ile_selectionnee === "Oziréa" ? nbAd * 30 + nbEnf * 15 : 0;
   const supplementGEM = isGrandEgyptianMuseum(r.site_caire) ? nbAd * 20 + nbEnf * 10 : 0;
-  const supplements = supplementIle + supplementGEM;
-  if (supplements > 0) {
-    lignes.push({ label: "Suppléments (île / site)", quantite: 1, puVente: supplements, montantHT: supplements });
+  if (supplementGEM > 0) {
+    if (nbAd > 0) {
+      lignes.push({ label: "Supplément Grand Egyptian Museum — adulte", quantite: nbAd, puVente: 20, montantHT: nbAd * 20 });
+    }
+    if (nbEnf > 0) {
+      lignes.push({ label: "Supplément Grand Egyptian Museum — enfant", quantite: nbEnf, puVente: 10, montantHT: nbEnf * 10 });
+    }
+  }
+  if (supplementIle > 0) {
+    const nomIle = r.ile_selectionnee ? ` ${r.ile_selectionnee}` : "";
+    if (nbAd > 0) {
+      lignes.push({ label: `Supplément île${nomIle} — adulte`, quantite: nbAd, puVente: 30, montantHT: nbAd * 30 });
+    }
+    if (nbEnf > 0) {
+      lignes.push({ label: `Supplément île${nomIle} — enfant`, quantite: nbEnf, puVente: 15, montantHT: nbEnf * 15 });
+    }
   }
 
   // Garde-fou définitif contre tout écart entre la facture et le vrai

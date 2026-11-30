@@ -1,6 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { addDays, fmtDDMM, todayStr, weekdayFr } from "@/lib/dates";
+
+// Même quota que LuisAssistant.tsx (QUOTA_VERIFS_JOUR, pas exporté de là —
+// Luis ne gère que sa popup, pas l'historique) : 3 vérifications de dossier
+// par jour. Historique sur 14 jours glissants.
+const QUOTA_VERIFS_JOUR = 3;
+const HISTORIQUE_JOURS = 14;
+const EMPLOYES_LUIS = ["Sylvie", "Justine"];
 
 type EmployeStats = {
   prenom: string;
@@ -88,6 +97,31 @@ export default function StatsEmployesView() {
     })();
   }, []);
 
+  // Historique "Luis" : pour chaque jour des 2 dernières semaines, le
+  // nombre de vérifications de dossier réellement faites par Sylvie/Justine
+  // (table verifications, la même que compte LuisAssistant.tsx pour décider
+  // d'afficher sa popup) comparé au quota du jour — répond directement à
+  // "est-ce qu'elles ont fait leurs vérifs", demande de Mélanie, 2026-11-30.
+  const [luisHistorique, setLuisHistorique] = useState<Record<string, Record<string, number>> | null>(null);
+  useEffect(() => {
+    (async () => {
+      const supabase = createClient();
+      const depuis = addDays(todayStr(), -HISTORIQUE_JOURS + 1);
+      const { data: verifs } = await supabase.from("verifications").select("nom, date").gte("date", depuis);
+      const parJour: Record<string, Record<string, number>> = {};
+      (verifs || []).forEach((v) => {
+        if (!EMPLOYES_LUIS.includes(v.nom)) return;
+        parJour[v.date] = parJour[v.date] || {};
+        parJour[v.date][v.nom] = (parJour[v.date][v.nom] || 0) + 1;
+      });
+      setLuisHistorique(parJour);
+    })();
+  }, []);
+
+  const joursHistorique = Array.from({ length: HISTORIQUE_JOURS }, (_, i) =>
+    addDays(todayStr(), -i)
+  );
+
   const colors = ["#8B4531", "#0F5C56"];
 
   return (
@@ -157,6 +191,55 @@ export default function StatsEmployesView() {
             values={data.employes.map((e) => ({ prenom: e.prenom, value: e.avisDemandes }))}
             colors={colors}
           />
+        </div>
+      )}
+
+      <div>
+        <h2 className="font-heading text-lg font-semibold text-[#171717]">Luis — vérifications de dossier</h2>
+        <p className="mt-1 text-sm text-neutral-500">
+          2 dernières semaines — quota de {QUOTA_VERIFS_JOUR} vérifications par jour travaillé. Un jour vide peut
+          être un jour de repos/congé (voir Planning équipe), pas forcément un quota manqué.
+        </p>
+      </div>
+      {!luisHistorique ? (
+        <div className="text-sm text-neutral-400">Chargement…</div>
+      ) : (
+        <div className="overflow-hidden rounded-[6px] border border-[#eaeaea] bg-white">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-[#eaeaea] bg-[#fafafa] text-left text-xs text-neutral-500">
+                <th className="px-3 py-2 font-medium">Jour</th>
+                {EMPLOYES_LUIS.map((nom) => (
+                  <th key={nom} className="px-3 py-2 text-right font-medium">
+                    {nom}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {joursHistorique.map((jour) => (
+                <tr key={jour} className="border-b border-[#f0f0f0] last:border-0">
+                  <td className="px-3 py-1.5 text-neutral-600">
+                    {weekdayFr(jour)} {fmtDDMM(jour)}
+                  </td>
+                  {EMPLOYES_LUIS.map((nom) => {
+                    const n = luisHistorique[jour]?.[nom] ?? 0;
+                    const fait = n >= QUOTA_VERIFS_JOUR;
+                    return (
+                      <td
+                        key={nom}
+                        className={`px-3 py-1.5 text-right font-medium ${
+                          n === 0 ? "text-neutral-300" : fait ? "text-green-700" : "text-orange-600"
+                        }`}
+                      >
+                        {n === 0 ? "—" : `${n}/${QUOTA_VERIFS_JOUR}${fait ? " ✓" : ""}`}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
     </div>

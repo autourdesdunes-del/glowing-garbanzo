@@ -1,4 +1,5 @@
 import { Resend } from "resend";
+import { createClient as createServerClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { RECAP_EMPLOYEES, RecapEmployee, construireRecap, mondayOf } from "@/lib/recapHebdo";
 import { CATEGORIES, OBJECTIFS, messageEncouragement, messageActivitesAPousser, StatsCategories } from "@/lib/recapHebdoDates";
@@ -58,14 +59,31 @@ function construireHtml(prenom: string, data: Awaited<ReturnType<typeof construi
 
 export async function GET(request: Request) {
   const auth = request.headers.get("authorization");
-  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
-    return Response.json({ error: "Non autorisé." }, { status: 401 });
+  const admin = createAdminClient();
+  const cronOk = !!process.env.CRON_SECRET && auth === `Bearer ${process.env.CRON_SECRET}`;
+  if (!cronOk) {
+    // Le bouton "Run" manuel de Vercel (Cron Jobs) n'envoie pas l'en-tête
+    // d'autorisation — seules les exécutions programmées l'ont (demande de
+    // Mélanie, 2026-11-30, après un 401 constaté en testant ça). On
+    // autorise donc aussi un déclenchement manuel par Mélanie elle-même,
+    // via sa session CRM normale (même garde que les routes
+    // /api/direction/*), pour pouvoir relancer l'envoi exceptionnellement
+    // sans jamais avoir besoin de manipuler une clé secrète.
+    const supabase = await createServerClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const { data: profile } = user
+      ? await admin.from("profiles").select("role").eq("id", user.id).maybeSingle()
+      : { data: null };
+    if (profile?.role !== "direction") {
+      return Response.json({ error: "Non autorisé." }, { status: 401 });
+    }
   }
 
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return Response.json({ ok: true, skipped: "RESEND_API_KEY non configurée" });
 
-  const admin = createAdminClient();
   const resend = new Resend(apiKey);
   const today = new Date().toLocaleDateString("en-CA");
   const semaineDebut = mondayOf(today);

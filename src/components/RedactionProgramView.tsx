@@ -16,6 +16,7 @@ import {
 import { matchHotel, matchTransfertTaxe } from "@/lib/hotelHelp";
 import { generateClientDocument } from "@/lib/generateClientDocument";
 import { creneauxDisponiblesPour, groupeExtraCounts, normalizeJoursDisponibles } from "@/lib/resa";
+import { CHAMP_SITE_VISITE_CAIRE, SITES_CAIRE } from "@/lib/constants";
 import { deaccent } from "@/lib/deaccent";
 import { DuplicateMatch, findDuplicateClients } from "@/lib/duplicates";
 import DuplicateClientModal from "@/components/DuplicateClientModal";
@@ -458,6 +459,7 @@ export default function RedactionProgramView({
       toast(`Durée de "${item.nom}" inconnue (pas de nombre de jours dans son nom) — complète la date de fin toi-même.`);
     }
     const creneauRequis = (item.champs_requis_liste || []).includes(CRENEAU_REQUIS);
+    const siteCaireRequis = (item.champs_requis_liste || []).includes(CHAMP_SITE_VISITE_CAIRE);
     // Certaines excursions ne partent pas de Hurghada (déjà sur place à
     // Louxor/Le Caire, croisières, Siwa...) — jamais la taxe hôtel↔point de
     // rendez-vous Hurghada dans ce cas, quelle que soit la zone de l'hôtel.
@@ -487,6 +489,7 @@ export default function RedactionProgramView({
         taxeTransfert: taxeApplicable,
         options: [],
         ...(creneauRequis ? { creneau: "" } : {}),
+        ...(siteCaireRequis ? { siteCaire: "" } : {}),
         ...extra,
       },
     ]);
@@ -743,6 +746,7 @@ export default function RedactionProgramView({
       a_prevoir: (item?.a_prevoir_liste || []).join(", ") || item?.a_prevoir || "",
       point_rdv: item?.point_rdv || "",
       creneau: l.creneau || "",
+      site_caire: l.siteCaire || "",
       photo_path: item?.photo_path || "",
       date_debut: l.date || null,
       date_fin: l.dateFin && l.dateFin !== l.date ? l.dateFin : null,
@@ -771,6 +775,11 @@ export default function RedactionProgramView({
     const ligneSansCreneau = lignes.find((l) => l.creneau !== undefined && !l.creneau);
     if (ligneSansCreneau) {
       toast(`Choisis le créneau (matin / après-midi / coucher de soleil) de "${ligneSansCreneau.nom}" avant d'ajouter au dossier.`);
+      return;
+    }
+    const ligneSansSiteCaire = lignes.find((l) => l.siteCaire !== undefined && !l.siteCaire);
+    if (ligneSansSiteCaire) {
+      toast(`Choisis le site visité au Caire de "${ligneSansSiteCaire.nom}" avant d'ajouter au dossier.`);
       return;
     }
     setSaving(true);
@@ -1178,6 +1187,29 @@ export default function RedactionProgramView({
                           ))}
                         </select>
                         {!l.creneau && <span className="mt-0.5 block text-[10px] text-red-600">Obligatoire</span>}
+                      </label>
+                    )}
+                    {l.siteCaire !== undefined && (
+                      <label className="text-[11px] text-neutral-500">
+                        Site visité au Caire *
+                        <select
+                          value={l.siteCaire}
+                          onChange={(e) => updateLigne(l.id, { siteCaire: e.target.value })}
+                          className={`input mt-0.5 text-sm ${!l.siteCaire ? "border-red-300" : ""}`}
+                        >
+                          <option value="">— Choisir —</option>
+                          {SITES_CAIRE.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                        {!l.siteCaire && <span className="mt-0.5 block text-[10px] text-red-600">Obligatoire</span>}
+                        {l.siteCaire === "Grand Egyptian Museum (nouveau musée)" && (
+                          <span className="mt-0.5 block text-[10px] text-[#8B4531]">
+                            + supplément 20€/adulte, 10€/enfant
+                          </span>
+                        )}
                       </label>
                     )}
                     {!l.repartition && !l.groupe && !l.vehicules && !l.transfertVehicule && !l.estTaxeSeule && (

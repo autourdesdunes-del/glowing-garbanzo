@@ -1,5 +1,5 @@
 import { CatalogueItem } from "@/lib/types";
-import { agesLabel, normalizeJoursDisponibles } from "@/lib/resa";
+import { agesLabel, isGrandEgyptianMuseum, normalizeJoursDisponibles } from "@/lib/resa";
 
 // Moteur de suggestion du Générateur de programme (GeneratorView.tsx) —
 // extrait pour alléger ce fichier, sans changement de comportement.
@@ -257,6 +257,17 @@ export type Ligne = {
   // fois le même jour sans que personne ne s'en aperçoive. "" tant que non
   // choisi ; undefined si l'activité ne le demande pas du tout.
   creneau?: string;
+  // Site visité au Caire (musée / Saqqarah / citadelle / Grand Egyptian
+  // Museum / souk) — obligatoire côté Rédaction quand l'activité a
+  // CHAMP_SITE_VISITE_CAIRE dans champs_requis_liste (même champ que
+  // AddActivityWizard pour une vraie réservation). Choisir le Grand
+  // Egyptian Museum applique le même supplément qu'ailleurs dans l'app (voir
+  // ligneSupplementGEM) — jusqu'ici ce choix (et son supplément) était
+  // tout simplement absent de la Rédaction, impossible à cocher pour "Le
+  // Caire en avion"/"Le Caire en voiture privée", demande de Mélanie,
+  // 2026-11-30. "" tant que non choisi ; undefined si l'activité ne le
+  // demande pas du tout.
+  siteCaire?: string;
   // Présent uniquement pour une activité au tarif_mode catalogue "groupe" —
   // remplace prixParPersonne/nbPersonnes ET repartition (les deux modèles
   // sont mutuellement exclusifs, une activité catalogue est soit "personne"
@@ -302,8 +313,28 @@ export function ligneBase(l: Ligne): number {
   return l.prixParPersonne * l.nbPersonnes;
 }
 
+// Même supplément que isGrandEgyptianMuseum/resaBrutMontant (resa.ts) :
+// +20€/adulte +10€/enfant, gratuit pour les moins de 3 ans. Une ligne avec
+// répartition (tranches d'âge connues) ne compte que les tranches "adulte"
+// et "enfant" ; sans répartition (prix/personne à plat, cas le plus courant
+// pour "Le Caire en avion"/"en voiture privée" en Rédaction), toutes les
+// personnes de la ligne sont comptées comme adultes faute de détail d'âge —
+// best-effort, comme le reste de la Rédaction (cf. parseTrancheAge).
+export function ligneSupplementGEM(l: Ligne): number {
+  if (!isGrandEgyptianMuseum(l.siteCaire || "")) return 0;
+  if (l.repartition && l.repartition.length > 0) {
+    const nbAd = l.repartition.filter((r) => r.tranche === "adulte").reduce((s, r) => s + r.nb, 0);
+    const nbEnf = l.repartition.filter((r) => r.tranche === "enfant").reduce((s, r) => s + r.nb, 0);
+    return nbAd * 20 + nbEnf * 10;
+  }
+  return (l.nbPersonnes || 0) * 20;
+}
+
 export function ligneTotal(l: Ligne): number {
-  return Math.max(ligneBase(l) - (l.remise || 0) + (l.taxeTransfert || 0) + optionsTotal(l), 0);
+  return Math.max(
+    ligneBase(l) - (l.remise || 0) + (l.taxeTransfert || 0) + optionsTotal(l) + ligneSupplementGEM(l),
+    0
+  );
 }
 
 // Découpe un texte libre "_age" du catalogue (ex. "4 à 10 ans", "0 à 3 ans",
@@ -595,7 +626,7 @@ export function buildRedactionText(
       const item = catalogue.find((a) => a.id === l.catalogueItemId);
       parts.push(`📍${libelleJourIndefini(item, jourIndefiniCompteur)}`);
     }
-    parts.push(`→ ${l.creneau ? `${l.nom} (${l.creneau})` : l.nom}`);
+    parts.push(`→ ${l.creneau ? `${l.nom} (${l.creneau})` : l.siteCaire ? `${l.nom} (${l.siteCaire})` : l.nom}`);
     if (l.estTaxeSeule) {
       // Rien de plus : le total en bas suffit, pas de "X€ par personne" ni
       // de ligne "+ Taxe de transfert" qui doublonnerait le même montant.
@@ -642,6 +673,10 @@ export function buildRedactionText(
         });
     } else {
       parts.push(`${eurosVirgule(l.prixParPersonne)} par personne`);
+    }
+    const supplementGEM = ligneSupplementGEM(l);
+    if (supplementGEM > 0) {
+      parts.push(`+ Supplément Grand Egyptian Museum : ${eurosVirgule(supplementGEM)}`);
     }
     (l.options || []).forEach((o) => {
       if (o.mode === "personne") {

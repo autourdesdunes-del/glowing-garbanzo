@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   Client,
   PaiementEtape,
+  PaiementPrevu,
   Reservation,
   ReservationOption,
   ReservationTarif,
@@ -234,7 +235,15 @@ export function computePaiementsDuJour(
   onReporterReste: (
     clientId: string,
     p: { montant: number; montantEgp: number; mode: string; date: string; activiteId: string; activiteNom: string; prochaineActiviteId: string }
-  ) => void
+  ) => void,
+  // Paiements prévus en nombre libre (voir migration 0155, PaiementPrevu) —
+  // un montant noté à la main via "+ Ajouter un paiement à effectuer" dans
+  // la fiche client (ex. Célia HARRARI, 80€ notés le jour même) n'apparaissait
+  // JAMAIS ici : cette popup ne regardait que le solde et la reprise, jamais
+  // la table paiements_prevus — un montant à récupérer pouvait donc rester
+  // invisible du check du soir indéfiniment, demande de Mélanie, 2026-11-30.
+  paiementsPrevus: PaiementPrevu[] = [],
+  onMarquerPaiementPrevuRegle: (prevuId: string, date: string) => void = () => {}
 ) {
   const encaisses: Ligne[] = [];
   const aPayer: Ligne[] = [];
@@ -382,8 +391,31 @@ export function computePaiementsDuJour(
         onAnnulerPaye: () => {},
       });
     }
+    // Paiement prévu en nombre libre (ex. "80€ à payer" noté à la main dans
+    // la fiche client, sans que ce soit un solde ni une reprise) — même
+    // logique de priorité que le solde/la reprise ci-dessus : du jour même,
+    // ou en retard et toujours pas réglé.
+    for (const p of paiementsPrevus) {
+      if (p.client_id !== c.id || p.statut !== "en_attente" || !p.date_prevue) continue;
+      const prevuAujourdhui = p.date_prevue === todayStr;
+      const prevuEnRetard = p.date_prevue < todayStr;
+      if (!prevuAujourdhui && !prevuEnRetard) continue;
+      aPayer.push({
+        client: c,
+        libelle: p.activite_nom ? `Paiement prévu — ${p.activite_nom}` : "Paiement prévu",
+        montant: Number(p.montant) || 0,
+        paye: false,
+        onMarquerPaye: (date) => onMarquerPaiementPrevuRegle(p.id, date),
+        // Pas de "marquer non payé" symétrique ici, comme pour la reprise —
+        // annuler/supprimer un paiement prévu se fait depuis la fiche client.
+        onAnnulerPaye: () => {},
+        enRetard: prevuEnRetard,
+      });
+    }
+
     // Volontairement pas d'acompte ici (PayPal ou autre) — cette popup ne
-    // couvre que le solde et la reprise réglés à une activité précise.
+    // couvre que le solde, la reprise et les paiements prévus réglés à une
+    // activité précise ou une date donnée.
   }
 
   // Les retards remontent en premier — c'est la liste "priorité" demandée

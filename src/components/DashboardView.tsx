@@ -7,6 +7,7 @@ import {
   Client,
   ClientHotel,
   PaiementEtape,
+  PaiementPrevu,
   PlanningShift,
   Profile,
   Reservation,
@@ -81,6 +82,8 @@ export default function DashboardView({
   teamProfiles,
   displayFirstName,
   paiementsEtapes,
+  paiementsPrevus,
+  onMarquerPaiementPrevuRegle,
   clientHotels,
   sharedAlerts,
   onRevoirPlacesRestantes,
@@ -136,6 +139,11 @@ export default function DashboardView({
   // casser si jamais non fourni : on retombe alors sur l'ancien calcul.
   displayFirstName?: string;
   paiementsEtapes: PaiementEtape[];
+  // Paiements à venir en nombre libre (voir PaiementPrevu, migration 0155) —
+  // nécessaires pour que "Paiements du jour" voie aussi les montants notés à
+  // la main dans la fiche client, pas seulement le solde et la reprise.
+  paiementsPrevus: PaiementPrevu[];
+  onMarquerPaiementPrevuRegle: (prevuId: string, date: string) => void;
   // Circuits multi-hôtels groupés par client (AppShell) — sans ça,
   // infosManquantesToutes signalait "Hôtel manquant" à tort pour tout
   // client ayant un circuit renseigné (seule la fiche individuelle avait
@@ -278,7 +286,9 @@ export default function DashboardView({
         todayStr,
         onUpdateClient,
         onMarquerRepriseReglee,
-        onReporterReste
+        onReporterReste,
+        paiementsPrevus,
+        onMarquerPaiementPrevuRegle
       ),
     [
       clients,
@@ -290,6 +300,8 @@ export default function DashboardView({
       onUpdateClient,
       onMarquerRepriseReglee,
       onReporterReste,
+      paiementsPrevus,
+      onMarquerPaiementPrevuRegle,
     ]
   );
   const callsToday = clients

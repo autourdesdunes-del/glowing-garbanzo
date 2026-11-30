@@ -1870,6 +1870,46 @@ function AppShellInner({
     }
   };
 
+  // Même geste que marquerPaiementPrevuRegle (ClientDetail.tsx), pour
+  // "Paiements du jour" (PaiementsDuJourModal) qui n'a accès qu'à
+  // onUpdateClient et pas au contexte complet d'une fiche client — sans ça,
+  // un "paiement à effectuer" noté à la main (PaiementPrevu) ne pouvait
+  // jamais être marqué réglé depuis le check du soir.
+  const marquerPaiementPrevuRegleGlobal = async (prevuId: string, date: string) => {
+    const prevu = allPaiementsPrevus.find((p) => p.id === prevuId);
+    if (!prevu) return;
+    const { data, error: errEtape } = await supabase
+      .from("paiements_etapes")
+      .insert({
+        client_id: prevu.client_id,
+        montant: prevu.montant,
+        mode: prevu.mode,
+        date,
+        note: "Paiement prévu encaissé",
+        activite_nom: prevu.activite_nom || "",
+        montant_egp: 0,
+      })
+      .select()
+      .single();
+    if (errEtape) {
+      toast("Impossible d'enregistrer ce règlement.");
+      return;
+    }
+    setAllPaiementsEtapes((prev) => [...prev, data as PaiementEtape]);
+    const regleLe = new Date().toISOString();
+    const { error: errPrevu } = await supabase
+      .from("paiements_prevus")
+      .update({ statut: "regle", regle_le: regleLe })
+      .eq("id", prevuId);
+    if (errPrevu) {
+      toast("Le paiement a été enregistré mais le paiement prévu n'a pas pu être mis à jour.");
+      return;
+    }
+    setAllPaiementsPrevus((prev) =>
+      prev.map((p) => (p.id === prevuId ? { ...p, statut: "regle" as const, regle_le: regleLe } : p))
+    );
+  };
+
   // Depuis "Paiements du jour" : régler seulement l'activité du jour (une
   // étape de paiement pour son montant) et reporter le reste du solde à une
   // prochaine activité — même geste que assignerActivite (PaiementResteFlow)
@@ -3179,6 +3219,8 @@ function AppShellInner({
               onUpdateReservation={updateReservationById}
               onMarquerRepriseReglee={marquerRepriseRegleeGlobal}
               onReporterReste={reporterResteAProchaineActiviteGlobal}
+              paiementsPrevus={allPaiementsPrevus}
+              onMarquerPaiementPrevuRegle={marquerPaiementPrevuRegleGlobal}
               onDeleteClient={deleteClient}
               catalogue={catalogue}
               showTeamShiftsToday={effectiveNavMasque.includes("rh")}

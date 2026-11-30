@@ -150,6 +150,55 @@ export function prospectRelanceUrgente(c: Client): boolean {
   return debut >= todayStr() && debut <= addDays(todayStr(), 15);
 }
 
+// Deuxième rideau de "Prospects à relancer" (DashboardView), déplié à la
+// demande par paquets de 20 — la tuile et la liste du haut ne changent pas.
+//
+// Mesuré le 2026-11-30 : prospectRelanceUrgente ne retenait que 86 dossiers
+// alors que 1 064 prospects ouverts n'apparaissaient dans aucune liste —
+// 944 faute de date de séjour (le `if (!debut) return false` ci-dessus) et
+// 120 parce que le départ est à plus de 15 jours. Or l'absence de date est
+// précisément le symptôme : la conversation est morte au moment où on a
+// demandé les dates (451 dossiers marqués "Infos demandées" côté Kommo).
+// Le silence médian des prospects ouverts était de 28 jours.
+//
+// On écarte ici ce qui est réellement mort — séjour déjà passé, ou plus
+// aucune nouvelle depuis 90 jours — pour que le dépliant ne serve pas de
+// cimetière.
+const RESERVE_SILENCE_MAX_JOURS = 90;
+
+export function prospectReserveRelance(c: Client): boolean {
+  if (!PROSPECT_STATUTS.includes(c.statut)) return false;
+  if (prospectRelanceUrgente(c)) return false; // déjà dans la liste du haut
+  const debut = c.date_debut || c.kommo_sejour_debut_estime;
+  const fin = c.date_fin || c.kommo_sejour_fin_estime;
+  // Séjour terminé : plus rien à vendre, le dossier est clos de fait.
+  if (debut && (fin || debut) < todayStr()) return false;
+  const jours = joursSansReponseProspect(c);
+  if (jours === null) return false; // aucune trace d'échange : rien à relancer
+  if (jours > RESERVE_SILENCE_MAX_JOURS) return false;
+  return jours >= 2;
+}
+
+// Tri du dépliant, volontairement différent de celui de la liste du haut
+// (DashboardView trie par date de séjour puis urgenceProspect) : d'abord
+// les départs connus les plus proches, puis les dossiers sans date **du
+// silence le plus récent au plus ancien**. Quelqu'un qui s'est tu il y a
+// dix jours répond encore ; au-delà de deux mois, presque jamais — l'ordre
+// inverse ferait travailler l'équipe sur les dossiers les moins
+// récupérables en premier.
+export function trierProspectsReserve(clients: Client[]): Client[] {
+  return clients
+    .filter(prospectReserveRelance)
+    .sort((a, b) => {
+      const da = a.date_debut || a.kommo_sejour_debut_estime || "";
+      const db = b.date_debut || b.kommo_sejour_debut_estime || "";
+      if (da && db && da !== db) return da.localeCompare(db);
+      if (da && !db) return -1;
+      if (!da && db) return 1;
+      return (joursSansReponseProspect(a) ?? 0) - (joursSansReponseProspect(b) ?? 0);
+    });
+}
+
 // Le solde reste unique par séjour (règle métier — jamais un solde par
 // activité), mais l'équipe doit pouvoir choisir explicitement son statut de
 // paiement depuis n'importe quelle activité (les choses ne se passent pas

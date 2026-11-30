@@ -24,6 +24,7 @@ import {
   paxSummary,
   prospectRelanceUrgente,
   resaTotalMontant,
+  trierProspectsReserve,
   reservationsActives,
   reservationsVendues,
   SharedActivityAlert,
@@ -167,6 +168,10 @@ export default function DashboardView({
   const [expandedEgyptClientId, setExpandedEgyptClientId] = useState<string | null>(null);
   const [urgentModalOpen, setUrgentModalOpen] = useState(false);
   const [prospectsModalOpen, setProspectsModalOpen] = useState(false);
+  // Nombre de prospects du "deuxième rideau" actuellement dépliés — 0 tant
+  // que personne n'a cliqué, pour que l'écran soit strictement identique à
+  // avant par défaut.
+  const [reserveVisible, setReserveVisible] = useState(0);
   const [prospectSummaryId, setProspectSummaryId] = useState<string | null>(null);
   const [appelPopupClientId, setAppelPopupClientId] = useState<string | null>(null);
   const [rdvPopupClientId, setRdvPopupClientId] = useState<string | null>(null);
@@ -400,6 +405,16 @@ export default function DashboardView({
     return urgenceProspect(b) - urgenceProspect(a);
   });
 
+  // Deuxième rideau, déplié à la demande sous la liste ci-dessus : tous les
+  // prospects que prospectRelanceUrgente écarte (sans date de séjour, ou
+  // départ à plus de 15 jours), hors dossiers morts. Mesuré le 2026-11-30 :
+  // la liste du haut contenait 86 dossiers quand 1 064 prospects ouverts
+  // n'apparaissaient nulle part. Affiché par paquets de 20 et sans jamais
+  // montrer le total — demande de Mélanie : un total se lit comme une
+  // dette, un paquet de 20 comme une tâche.
+  const reserveProspects = trierProspectsReserve(clients);
+  const RESERVE_PAS = 20;
+
   const marquerRelance = (c: Client) => {
     onUpdateClient(c.id, {
       dernier_contact_date: todayStr,
@@ -545,6 +560,73 @@ export default function DashboardView({
     }
     return "Sans date connue";
   };
+
+  // Une seule ligne de prospect, partagée par la liste du haut et par le
+  // deuxième rideau déplié en dessous — les deux listes doivent se lire et
+  // s'utiliser exactement pareil (même badge de motif, même bouton
+  // "Marquer comme relancé").
+  const renderProspectRow = (c: Client) => (
+    <div
+      key={c.id}
+      onClick={() => setProspectSummaryId(c.id)}
+      className="cursor-pointer rounded-md border border-neutral-100 px-3 py-2 text-sm hover:border-neutral-300 hover:bg-[#fafafa]"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <span
+            className="h-2 w-2 flex-shrink-0 rounded-full"
+            style={{ backgroundColor: STATUT_COLORS[c.statut] }}
+          />
+          <p className="font-medium text-[#171717]">{c.nom || "Sans nom"}</p>
+        </div>
+        <span className="flex-shrink-0 rounded-full bg-[#8B4531]/10 px-2 py-0.5 text-[11px] font-medium text-[#8B4531]">
+          {motifRelance(c)}
+        </span>
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
+        <span>{c.canal}</span>
+        {c.telephone && <span>{c.telephone}</span>}
+        {(() => {
+          // Un prospect n'a presque jamais encore de date_debut réelle
+          // (posée seulement à la confirmation) — se rabattre sur
+          // l'estimation Kommo (kommo_sejour_*_estime), celle-là même qui
+          // alimente déjà motifRelance() ci-dessus ("Arrive dans X j"),
+          // sinon la date de séjour n'apparaissait jamais ici en pratique.
+          const debut = c.date_debut || c.kommo_sejour_debut_estime;
+          const fin = c.date_fin || c.kommo_sejour_fin_estime;
+          if (!debut) return null;
+          return (
+            <span>
+              {!c.date_debut && "~ "}
+              {fmtDate(debut)}
+              {fin ? ` → ${fmtDate(fin)}` : ""}
+            </span>
+          );
+        })()}
+        {c.kommo_lead_id && (
+          <a
+            href={`https://autourdesdunes.kommo.com/leads/detail/${c.kommo_lead_id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="font-medium text-[#0F5C56] hover:underline"
+          >
+            Kommo →
+          </a>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          marquerRelance(c);
+        }}
+        className="mt-1.5 text-xs font-medium text-[#0F5C56] hover:underline"
+      >
+        Marquer comme relancé →
+      </button>
+    </div>
+  );
 
   const incompleteRows = incompleteUpcoming.map((c) => {
     const motifs = [
@@ -903,69 +985,28 @@ export default function DashboardView({
               {staleProspects.length === 0 && (
                 <p className="text-sm text-neutral-500">Rien à signaler.</p>
               )}
-              {staleProspects.map((c) => (
-                <div
-                  key={c.id}
-                  onClick={() => setProspectSummaryId(c.id)}
-                  className="cursor-pointer rounded-md border border-neutral-100 px-3 py-2 text-sm hover:border-neutral-300 hover:bg-[#fafafa]"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className="h-2 w-2 flex-shrink-0 rounded-full"
-                        style={{ backgroundColor: STATUT_COLORS[c.statut] }}
-                      />
-                      <p className="font-medium text-[#171717]">{c.nom || "Sans nom"}</p>
-                    </div>
-                    <span className="flex-shrink-0 rounded-full bg-[#8B4531]/10 px-2 py-0.5 text-[11px] font-medium text-[#8B4531]">
-                      {motifRelance(c)}
-                    </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-neutral-500">
-                    <span>{c.canal}</span>
-                    {c.telephone && <span>{c.telephone}</span>}
-                    {(() => {
-                      // Un prospect n'a presque jamais encore de date_debut
-                      // réelle (posée seulement à la confirmation) — se
-                      // rabattre sur l'estimation Kommo (kommo_sejour_*_estime),
-                      // celle-là même qui alimente déjà motifRelance()
-                      // ci-dessus ("Arrive dans X j"), sinon la date de séjour
-                      // n'apparaissait jamais ici en pratique.
-                      const debut = c.date_debut || c.kommo_sejour_debut_estime;
-                      const fin = c.date_fin || c.kommo_sejour_fin_estime;
-                      if (!debut) return null;
-                      return (
-                        <span>
-                          {!c.date_debut && "~ "}
-                          {fmtDate(debut)}
-                          {fin ? ` → ${fmtDate(fin)}` : ""}
-                        </span>
-                      );
-                    })()}
-                    {c.kommo_lead_id && (
-                      <a
-                        href={`https://autourdesdunes.kommo.com/leads/detail/${c.kommo_lead_id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-medium text-[#0F5C56] hover:underline"
-                      >
-                        Kommo →
-                      </a>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      marquerRelance(c);
-                    }}
-                    className="mt-1.5 text-xs font-medium text-[#0F5C56] hover:underline"
-                  >
-                    Marquer comme relancé →
-                  </button>
+              {staleProspects.map(renderProspectRow)}
+
+              {/* Deuxième rideau : les prospects que la file du haut écarte
+                  (sans date de séjour, ou départ à plus de 15 jours). Fermé
+                  par défaut et paginé par 20 — on n'affiche jamais le total,
+                  demande de Mélanie du 2026-11-30. */}
+              {reserveProspects.length > 0 && (
+                <div className="space-y-2 border-t border-neutral-100 pt-3">
+                  {reserveVisible > 0 && reserveProspects.slice(0, reserveVisible).map(renderProspectRow)}
+                  {reserveVisible < reserveProspects.length && (
+                    <button
+                      type="button"
+                      onClick={() => setReserveVisible((n) => n + RESERVE_PAS)}
+                      className="w-full rounded-md border border-dashed border-neutral-300 px-3 py-2 text-xs font-medium text-neutral-600 hover:border-[#0F5C56] hover:text-[#0F5C56]"
+                    >
+                      {reserveVisible === 0
+                        ? "+ Voir d'autres prospects"
+                        : `+ En voir ${Math.min(RESERVE_PAS, reserveProspects.length - reserveVisible)} de plus`}
+                    </button>
+                  )}
                 </div>
-              ))}
+              )}
             </div>
           </div>
         </div>

@@ -74,7 +74,7 @@ export default function ProspectSummaryModal({
   // message soient le même geste.
   const marquerRelance = () => {
     if (client.kommo_lead_id) {
-      window.open(`https://autourdesdunes.kommo.com/leads/detail/${client.kommo_lead_id}`, "_blank", "noopener");
+      window.open(`https://${KOMMO_SUBDOMAIN}.kommo.com/leads/detail/${client.kommo_lead_id}`, "_blank", "noopener");
     }
     save({ dernier_contact_date: todayStr(), nb_relances: (client.nb_relances || 0) + 1 });
   };

@@ -20,7 +20,7 @@ function euros(n: number) {
 }
 
 function construireHtml(data: Awaited<ReturnType<typeof construireRecapDirection>>) {
-  const { enRetard, stats, activites, instagram } = data;
+  const { enRetard, stats, activites, instagram, conversion } = data;
 
   const ligneRetard = (label: string, valeur: string | number, ok: boolean) => `
     <tr>
@@ -52,6 +52,15 @@ function construireHtml(data: Awaited<ReturnType<typeof construireRecapDirection
           ${ligneRetard("Planning équipe (< 2 mois d'avance)", enRetard.planningEnRetard.length ? enRetard.planningEnRetard.join(", ") : "0", enRetard.planningEnRetard.length === 0)}
         </tbody>
       </table>
+
+      <p style="margin:0 0 10px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#8B4531;">📞 Prospection — semaine dernière</p>
+      <table style="width:100%;border-collapse:collapse;margin-bottom:6px;">
+        <tbody>
+          <tr><td style="padding:4px 0;font-size:13px;color:#171717;">Nouveaux prospects (dédoublonnés)</td><td style="padding:4px 0;font-size:13px;text-align:right;font-weight:600;">${conversion.nouveauxContactsNets}</td></tr>
+          <tr><td style="padding:4px 0;font-size:13px;color:#171717;">Dont déjà confirmés</td><td style="padding:4px 0;font-size:13px;text-align:right;font-weight:600;">${conversion.dontConfirmes}</td></tr>
+        </tbody>
+      </table>
+      <p style="margin:0 0 18px;font-size:10.5px;color:#999;">${conversion.nouveauxContactsBruts} contacts bruts dans le CRM, dont ${conversion.doublonsDetectes} doublon${conversion.doublonsDetectes > 1 ? "s" : ""} détecté${conversion.doublonsDetectes > 1 ? "s" : ""} (même nom complet qu'un client déjà existant) retiré${conversion.doublonsDetectes > 1 ? "s" : ""} du total. D'autres doublons peuvent exister sous un prénom/surnom différent, non détectables automatiquement.</p>
 
       <p style="margin:0 0 10px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#8B4531;">📊 Stats agence</p>
       <p style="margin:0 0 4px;font-size:13px;color:#171717;">CA mois en cours : <strong>${euros(stats.moisActuel.ca)}</strong> — ${stats.moisActuel.ventes} ventes</p>

@@ -22,14 +22,60 @@ export async function construireRecapDirection(admin: AdminClient) {
   const semaineDerniereDebut = addDaysLocal(semaineDebut, -7);
   const semaineDerniereFin = addDaysLocal(semaineDebut, -1);
 
-  const [enRetard, stats, activites, instagram] = await Promise.all([
+  const [enRetard, stats, activites, instagram, conversion] = await Promise.all([
     calculerEnRetard(admin, today),
     calculerStatsAgence(admin, semaineDerniereDebut, semaineDerniereFin),
     calculerActivites(admin),
     calculerInstagram(admin, semaineDerniereDebut, semaineDerniereFin),
+    calculerConversion(admin, semaineDerniereDebut, semaineDerniereFin),
   ]);
 
-  return { semaineDebut, semaineDerniereDebut, semaineDerniereFin, enRetard, stats, activites, instagram };
+  return { semaineDebut, semaineDerniereDebut, semaineDerniereFin, enRetard, stats, activites, instagram, conversion };
+}
+
+// Nouveaux contacts (prospects) de la semaine vs combien ont déjà confirmé —
+// demande de Mélanie, 2026-12-07, après avoir découvert en explorant Kommo
+// que certains "nouveaux contacts" sont en fait des doublons de fiche (un
+// message d'une cliente déjà existante — remerciement post-séjour, par
+// exemple — crée parfois une toute nouvelle ligne `clients` au lieu de
+// rattacher le message à sa fiche existante, faute de numéro de téléphone
+// sur ce nouveau fil Kommo pour faire le lien). On ne peut dédoublonner
+// fiablement que sur le NOM COMPLET (au moins un espace, prénom+nom) déjà
+// vu avant cette semaine — un match sur le seul prénom ("Nathalie",
+// "Emma"...) donne beaucoup trop de faux positifs (des gens différents
+// partagent juste un prénom courant) pour être utilisable automatiquement.
+// Donc ce chiffre reste un plancher prudent, pas un dédoublonnage exhaustif.
+async function calculerConversion(admin: AdminClient, semDebut: string, semFin: string) {
+  const semFinExclusive = addDaysLocal(semFin, 1);
+  const tousLesClientsRaw = await fetchAll(admin, "clients", "id, nom, statut, created_at");
+  const tousLesClients = tousLesClientsRaw as unknown as { id: string; nom: string; statut: string; created_at: string }[];
+  const nomNormalise = (nom: unknown) => String(nom || "").trim().toLowerCase();
+
+  const nouveauxBruts = tousLesClients.filter((c) => c.created_at >= semDebut && c.created_at < semFinExclusive);
+
+  let doublonsDetectes = 0;
+  let confirmes = 0;
+  for (const c of nouveauxBruts) {
+    const nomNorm = nomNormalise(c.nom);
+    const estNomComplet = nomNorm.includes(" ") && nomNorm.length > 4;
+    const dejaConnuAvant =
+      estNomComplet &&
+      tousLesClients.some(
+        (other) => other.id !== c.id && nomNormalise(other.nom) === nomNorm && other.created_at < semDebut
+      );
+    if (dejaConnuAvant) {
+      doublonsDetectes++;
+      continue;
+    }
+    if (c.statut === "Client confirmé") confirmes++;
+  }
+
+  return {
+    nouveauxContactsBruts: nouveauxBruts.length,
+    doublonsDetectes,
+    nouveauxContactsNets: nouveauxBruts.length - doublonsDetectes,
+    dontConfirmes: confirmes,
+  };
 }
 
 async function calculerEnRetard(admin: AdminClient, today: string) {

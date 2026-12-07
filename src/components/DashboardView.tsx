@@ -415,7 +415,21 @@ export default function DashboardView({
   const reserveProspects = trierProspectsReserve(clients);
   const RESERVE_PAS = 20;
 
+  // Ouvre la conversation Kommo EN MÊME TEMPS qu'on enregistre la relance.
+  // Le message se tape dans Kommo, le bouton se clique dans le CRM : deux
+  // outils séparés que rien ne reliait, donc on pouvait très honnêtement
+  // cliquer en se disant « j'écris juste après », puis être interrompue.
+  // Constaté en vrai le 2026-12-07 : sur 4 relances enregistrées, une seule
+  // n'avait aucun message envoyé dans Kommo (lead #22629584, devis à 960 €
+  // resté sans suite 25 jours). Avec la conversation ouverte sous les yeux,
+  // cliquer sans écrire redevient un geste délibéré.
+  const ouvrirKommo = (c: Client) => {
+    if (!c.kommo_lead_id) return;
+    window.open(`https://autourdesdunes.kommo.com/leads/detail/${c.kommo_lead_id}`, "_blank", "noopener");
+  };
+
   const marquerRelance = (c: Client) => {
+    ouvrirKommo(c);
     onUpdateClient(c.id, {
       dernier_contact_date: todayStr,
       nb_relances: (c.nb_relances || 0) + 1,
@@ -623,7 +637,7 @@ export default function DashboardView({
         }}
         className="mt-1.5 text-xs font-medium text-[#0F5C56] hover:underline"
       >
-        Marquer comme relancé →
+        Relancer sur Kommo →
       </button>
     </div>
   );

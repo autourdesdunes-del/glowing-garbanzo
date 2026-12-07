@@ -69,8 +69,15 @@ export default function ProspectSummaryModal({
   const jours = joursSansReponseProspect(client);
   const stagnant = prospectStagnant(client);
 
-  const marquerRelance = () =>
+  // Même règle que dans la liste de l'accueil (DashboardView) : on ouvre la
+  // conversation Kommo en même temps qu'on enregistre, pour que le clic et le
+  // message soient le même geste.
+  const marquerRelance = () => {
+    if (client.kommo_lead_id) {
+      window.open(`https://autourdesdunes.kommo.com/leads/detail/${client.kommo_lead_id}`, "_blank", "noopener");
+    }
     save({ dernier_contact_date: todayStr(), nb_relances: (client.nb_relances || 0) + 1 });
+  };
 
   const marquerPerdu = () => {
     save({ statut: "Client perdu" });
@@ -322,7 +329,7 @@ export default function ProspectSummaryModal({
               onClick={marquerRelance}
               className="flex-1 rounded-md border border-neutral-200 px-3 py-2 text-sm font-medium text-[#171717] hover:bg-neutral-50"
             >
-              Relancé aujourd&apos;hui
+              Relancer sur Kommo →
             </button>
             <button
               type="button"

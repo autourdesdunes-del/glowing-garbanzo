@@ -31,6 +31,17 @@ const EXCLUS_PLANNING = new Set([
   "473caa28-c6b4-4086-8706-3f56175338b0", // Bodé
 ]);
 
+// Mélanie reprend les créneaux de Sylvie à partir du 09/12/2026 et doit donc
+// pouvoir être planifiée ici comme une employée, bien que son profil garde
+// le rôle "direction" (ne pas toucher à son rôle : ça casserait ses accès
+// direction ailleurs dans l'app). Historique de Sylvie non touché, elle
+// reste visible comme avant (demande de Mélanie, 2026-12-08).
+const INCLUS_PLANNING_SUPPLEMENTAIRE = new Set([
+  "d3ceb181-52f2-417c-9a61-003ae768f31a", // Mélanie
+]);
+const estPlanifiable = (p: Profile) =>
+  (p.role === "equipe" && !EXCLUS_PLANNING.has(p.id)) || INCLUS_PLANNING_SUPPLEMENTAIRE.has(p.id);
+
 export default function PlanningRHView({
   isDirection,
   viewAsUserId,
@@ -123,7 +134,7 @@ export default function PlanningRHView({
   };
 
   const colorFor = (uid: string) => {
-    const idx = profiles.filter((p) => p.role === "equipe").findIndex((p) => p.id === uid);
+    const idx = profiles.filter(estPlanifiable).findIndex((p) => p.id === uid);
     return AVATAR_PALETTE[(idx >= 0 ? idx : 0) % AVATAR_PALETTE.length];
   };
 
@@ -170,7 +181,7 @@ export default function PlanningRHView({
   };
 
   const generatePlanning = async () => {
-    const team = profiles.filter((p) => p.role === "equipe" && !EXCLUS_PLANNING.has(p.id));
+    const team = profiles.filter(estPlanifiable);
     if (team.length === 0) {
       toast("Ajoute d'abord des membres d'équipe.");
       return;
@@ -448,9 +459,10 @@ export default function PlanningRHView({
       .reduce((s, c) => s + daysBetween(c.date_debut, c.date_fin), 0);
 
   const today = todayStr();
-  // Direction gère son propre planning ailleurs (shift du jour au Dashboard)
-  // — ce planning d'équipe ne concerne que les employées.
-  const teamProfiles = profiles.filter((p) => p.role === "equipe" && !EXCLUS_PLANNING.has(p.id));
+  // Direction gère en général son propre planning ailleurs (shift du jour au
+  // Dashboard) — mais Mélanie reprend les créneaux de Sylvie et doit donc
+  // apparaître ici aussi (voir INCLUS_PLANNING_SUPPLEMENTAIRE plus haut).
+  const teamProfiles = profiles.filter(estPlanifiable);
   const teamIds = new Set(teamProfiles.map((p) => p.id));
   const visibleConges = isDirection ? conges : conges.filter((c) => c.user_id === effectiveUserId);
   const missingPrenomProfile = isDirection

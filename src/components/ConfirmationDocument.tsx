@@ -188,18 +188,8 @@ function ConfirmationTemplate({
   // solde annoncé au client est surévalué — il paraît devoir encore tout le
   // "solde initial" alors qu'une partie a déjà été réglée ou couverte par
   // un avoir.
-  // Même calcul que partout ailleurs dans l'app (résumé Paiements de la
-  // fiche client, badge de statut — voir paiementProgress dans resa.ts),
-  // plutôt qu'un total "séjour entier moins acompte" recalculé à part ici :
-  // ce dernier ignorait un solde déjà réglé sur une activité précédente
-  // (client.solde_paye/solde_montant_recu) et un montant de reprise déjà
-  // figé (client.reprise_montant) — un bon de confirmation envoyé pour une
-  // nouvelle activité ajoutée après un solde déjà soldé réclamait alors le
-  // total du séjour entier une seconde fois (vécu : Julie Bosredon, bon
-  // affichant 270€ pour un speedboat à 150€, le solde de 170€ déjà réglé
-  // sur l'activité Louxor précédente n'étant jamais déduit — demande de
-  // Mélanie, 2026-12-09).
   const paiementProgressInfo = paiementProgress(client, reservations, resaOptions, resaTarifs, paiementsEtapes);
+  const etapesSum = paiementsEtapes.reduce((s, e) => s + (Number(e.montant) || 0), 0);
   // Activités du jour même pas encore rattachées au solde principal (statut
   // live "attente"/"attente_paypal" — jamais le r.paiement_statut stocké,
   // qui peut être périmé — et jamais le point de collecte du solde
@@ -209,13 +199,16 @@ function ConfirmationTemplate({
   // un "Solde à régler" unique que le client ne peut pas répartir entre
   // deux rendez-vous différents (vécu : Elodie Ribière, bon annonçant 260€
   // d'un coup pour un spa à 50€ le jour même + 210€ pour Orange Bay le
-  // lendemain — demande de Mélanie, 2026-12-09).
+  // lendemain — demande de Mélanie, 2026-12-09). Exclues du calcul du solde
+  // principal ci-dessous (totalSejour/avoirUtilise) pour ne jamais compter
+  // leur propre avoir deux fois.
   const activitesAujourdhui = actives.filter((r) => {
     if (r.date_debut !== todayStr()) return false;
     if (r.id === client.solde_activite_id) return false;
     const statut = paiementStatutKey(client, r);
     return statut === "attente" || statut === "attente_paypal";
   });
+  const idsAujourdhui = new Set(activitesAujourdhui.map((r) => r.id));
   const montantAujourdhui = activitesAujourdhui.reduce(
     (s, r) =>
       s +
@@ -225,7 +218,35 @@ function ConfirmationTemplate({
       ),
     0
   );
-  const soldeMontant = Math.max(paiementProgressInfo.reste - montantAujourdhui, 0);
+  const activesHorsAujourdhui = actives.filter((r) => !idsAujourdhui.has(r.id));
+  const totalSejourHorsAujourdhui = activesHorsAujourdhui.reduce(
+    (s, r) => s + resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []),
+    0
+  );
+  const avoirUtilise = activesHorsAujourdhui.reduce((s, r) => s + (Number(r.avoir_utilise) || 0), 0);
+  // L'acompte se soustrait toujours sur son montant PRÉVU (acompteMontant),
+  // jamais seulement s'il est déjà réellement encaissé (acompte_paye) :
+  // un bon de confirmation s'envoie justement AVANT tout encaissement, pour
+  // annoncer les conditions de paiement (acompte puis solde) — utiliser
+  // paiementProgress().reste ici (qui ne compte l'acompte que s'il est
+  // acompte_paye=true) faisait apparaître tout l'acompte comme encore dû
+  // dans le solde, en plus d'être réclamé séparément juste au-dessus (vécu :
+  // Gwenaëlle Robert, bon annonçant 440€ de solde sur place en plus des
+  // 100€ d'acompte PayPal, pour un séjour total de 440€ — demande de
+  // Mélanie, 2026-12-09).
+  // En revanche un solde déjà réglé sur une activité PRÉCÉDENTE
+  // (client.solde_paye/solde_montant_recu, voir paiementProgress) doit bien
+  // rester déduit une fois réellement soldé : sans ça, un bon de
+  // confirmation envoyé pour une nouvelle activité ajoutée après un solde
+  // déjà soldé réclamait tout le séjour une seconde fois (vécu : Julie
+  // Bosredon, bon affichant 270€ pour un speedboat à 150€, le solde de
+  // 170€ déjà réglé sur l'activité Louxor précédente n'étant jamais
+  // déduit — demande de Mélanie, 2026-12-09).
+  const soldeCouvert = client.solde_paye ? paiementProgressInfo.soldeMontantRegle : 0;
+  const soldeMontant = Math.max(
+    totalSejourHorsAujourdhui - acompteMontant - etapesSum - avoirUtilise - soldeCouvert,
+    0
+  );
   const soldeRdv = soldeRdvInfo(client);
   // `actives`, pas `reservations` brut : sinon un solde_activite_id
   // pointant vers une activité Brouillon/Annulée (donc absente du

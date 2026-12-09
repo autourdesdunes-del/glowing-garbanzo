@@ -10,6 +10,7 @@ import {
   fmtEncaisseLe,
   reservationsActives,
   resaTotalMontant,
+  paiementProgress,
   paxLine as paxLineActivite,
   optionsBadge,
   isDeuxiemeIleOption,
@@ -185,9 +186,18 @@ function ConfirmationTemplate({
   // solde annoncé au client est surévalué — il paraît devoir encore tout le
   // "solde initial" alors qu'une partie a déjà été réglée ou couverte par
   // un avoir.
-  const etapesSum = paiementsEtapes.reduce((s, e) => s + (Number(e.montant) || 0), 0);
-  const avoirUtilise = actives.reduce((s, r) => s + (Number(r.avoir_utilise) || 0), 0);
-  const soldeMontant = Math.max(totalSejour - acompteMontant - etapesSum - avoirUtilise, 0);
+  // Même calcul que partout ailleurs dans l'app (résumé Paiements de la
+  // fiche client, badge de statut — voir paiementProgress dans resa.ts),
+  // plutôt qu'un total "séjour entier moins acompte" recalculé à part ici :
+  // ce dernier ignorait un solde déjà réglé sur une activité précédente
+  // (client.solde_paye/solde_montant_recu) et un montant de reprise déjà
+  // figé (client.reprise_montant) — un bon de confirmation envoyé pour une
+  // nouvelle activité ajoutée après un solde déjà soldé réclamait alors le
+  // total du séjour entier une seconde fois (vécu : Julie Bosredon, bon
+  // affichant 270€ pour un speedboat à 150€, le solde de 170€ déjà réglé
+  // sur l'activité Louxor précédente n'étant jamais déduit — demande de
+  // Mélanie, 2026-12-09).
+  const soldeMontant = paiementProgress(client, reservations, resaOptions, resaTarifs, paiementsEtapes).reste;
   const soldeRdv = soldeRdvInfo(client);
   // `actives`, pas `reservations` brut : sinon un solde_activite_id
   // pointant vers une activité Brouillon/Annulée (donc absente du

@@ -79,8 +79,10 @@ function buildSteps(a: Partial<Client>): StepId[] {
   steps.push("relation");
   if (a.relation_grace_a === "Autre") steps.push("relation_autre");
   steps.push("telephone");
-  // Tout dossier doit rester relié à sa conversation Kommo — sauf un client
-  // venant d'un email, qui n'en a jamais eu (demande de Mélanie, 2026-09-19).
+  // Étape encore proposée pour relier la conversation Kommo si elle existe,
+  // mais plus bloquante — ça empêchait de créer le dossier quand aucun lead
+  // ne correspondait ou que la recherche ne le trouvait pas (demande de
+  // Mélanie, 2026-12-09, annule l'obligation posée le 2026-09-19).
   if (a.canal !== "Email") steps.push("kommo_lien");
   steps.push("email", "passeport", "infos_manquantes");
   steps.push("date_debut", "date_fin", "hotel", "adultes", "enfants");
@@ -1344,11 +1346,7 @@ export default function QuickAddClient({
                   <button
                     type="button"
                     onClick={goNext}
-                    disabled={
-                      creating ||
-                      (step === "nom" && !nomDraft.trim()) ||
-                      (step === "kommo_lien" && !answers.kommo_lead_id)
-                    }
+                    disabled={creating || (step === "nom" && !nomDraft.trim())}
                     className="flex-1 rounded-[6px] bg-[#171717] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
                   >
                     {creating ? "Création…" : "Suivant"}

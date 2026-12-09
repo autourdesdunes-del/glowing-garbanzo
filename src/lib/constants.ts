@@ -16,6 +16,12 @@ export const AGENCY_CONTACT = {
 // moment du transfert (demande de Mélanie, 2026-10-05).
 export const TRANSFERT_PHONE = "+201119664004";
 
+// URL de l'app CRM déployée — utilisée pour générer les liens publics (sans
+// login) des e-mails de carte cadeau ("Envoyer maintenant" / "Changer la
+// date"). Pas de variable d'environnement dédiée pour ça (cf. .env.local) :
+// en dur ici, comme AGENCY_CONTACT ci-dessus, en attendant un domaine propre.
+export const CRM_APP_URL = "https://glowing-garbanzo-one.vercel.app";
+
 // Étapes de la pipeline Prospects, calquées sur le pipeline Kommo (mêmes
 // noms d'étape) pour que les deux restent lisibles côte à côte.
 export const PROSPECT_STATUTS: string[] = [

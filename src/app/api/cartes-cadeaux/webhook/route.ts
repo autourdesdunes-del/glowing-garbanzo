@@ -1,0 +1,82 @@
+import { randomBytes } from "crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { CarteCadeau } from "@/lib/types";
+import { sendBuyerConfirmationEmail, sendRecipientGiftEmail } from "@/lib/cartesCadeaux/send";
+
+// Reçoit une notification à chaque carte cadeau vendue sur le site vitrine
+// (carte-cadeau/, paiement PayPal réel capturé côté WordPress). Appelé par
+// le script de la page juste après que onApprove ait confirmé la capture
+// PayPal — voir showConfirmation() dans gc2_script.html. Protégé par un
+// jeton partagé dans l'URL, même principe que le webhook Kommo.
+//
+// Déclenche aussi les deux e-mails (acheteur tout de suite ; bénéficiaire
+// tout de suite si "envoyer maintenant" a été choisi, sinon le cron
+// /api/cron/cartes-cadeaux-envoi s'en charge à la date demandée) — demande
+// de Mélanie, 2026-12-09.
+export async function POST(request: Request) {
+  const url = new URL(request.url);
+  const token = url.searchParams.get("token");
+  const expected = process.env.CARTES_CADEAUX_WEBHOOK_SECRET;
+
+  if (!expected || token !== expected) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = await request.json();
+  } catch {
+    return new Response("Bad request", { status: 400 });
+  }
+
+  const code = String(payload.code || "").trim();
+  const orderId = String(payload.orderId || "").trim();
+  const montant = Number(payload.montant) || 0;
+  if (!code || !orderId || !montant) {
+    return new Response("Missing fields", { status: 400 });
+  }
+
+  const dateEnvoiRaw = payload.dateEnvoi ? String(payload.dateEnvoi) : "";
+  const today = new Date().toLocaleDateString("en-CA");
+  const envoiImmediat = !dateEnvoiRaw || dateEnvoiRaw <= today;
+
+  const admin = createAdminClient();
+  const { data: carte, error } = await admin
+    .from("cartes_cadeaux")
+    .upsert(
+      {
+        code,
+        paypal_order_id: orderId,
+        montant_initial: montant,
+        montant_restant: montant,
+        destinataire_nom: String(payload.destinataireNom || ""),
+        acheteur_nom: String(payload.acheteurNom || ""),
+        acheteur_email: String(payload.acheteurEmail || ""),
+        acheteur_telephone: String(payload.acheteurTelephone || ""),
+        theme: String(payload.theme || ""),
+        message_personnel: String(payload.messagePersonnel || ""),
+        date_expiration: payload.dateExpiration ? String(payload.dateExpiration) : null,
+        destinataire_email: String(payload.destinataireEmail || ""),
+        date_envoi: envoiImmediat ? null : dateEnvoiRaw,
+        envoi_statut: envoiImmediat ? "envoye" : "en_attente",
+        envoye_at: envoiImmediat ? new Date().toISOString() : null,
+        send_token: randomBytes(16).toString("hex"),
+        acheteur_email_envoye_at: new Date().toISOString(),
+      },
+      { onConflict: "code" }
+    )
+    .select()
+    .single();
+
+  if (error || !carte) {
+    return new Response(error?.message || "Erreur", { status: 500 });
+  }
+
+  const carteCadeau = carte as CarteCadeau;
+  await sendBuyerConfirmationEmail(carteCadeau, envoiImmediat);
+  if (envoiImmediat) {
+    await sendRecipientGiftEmail(carteCadeau);
+  }
+
+  return new Response("ok", { status: 200 });
+}

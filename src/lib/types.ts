@@ -1232,6 +1232,32 @@ export type PaypalPaiement = {
   created_at: string;
 };
 
+export type CarteCadeau = {
+  id: string;
+  code: string;
+  montant_initial: number;
+  montant_restant: number;
+  statut: "Non utilisée" | "Partiellement utilisée" | "Utilisée";
+  destinataire_nom: string;
+  acheteur_nom: string;
+  acheteur_email: string;
+  acheteur_telephone: string;
+  theme: string;
+  message_personnel: string;
+  paypal_order_id: string;
+  date_expiration: string | null;
+  utilise_par: string;
+  utilise_at: string | null;
+  created_at: string;
+  destinataire_email: string;
+  date_envoi: string | null;
+  envoi_statut: "en_attente" | "envoye";
+  envoye_at: string | null;
+  send_token: string;
+  acheteur_email_envoye_at: string | null;
+  paiement_mode: string;
+};
+
 export type BusEscalation = {
   id: string;
   client_id: string;

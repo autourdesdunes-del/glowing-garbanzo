@@ -11,10 +11,12 @@ import {
   reservationsActives,
   resaTotalMontant,
   paiementProgress,
+  paiementStatutKey,
   paxLine as paxLineActivite,
   optionsBadge,
   isDeuxiemeIleOption,
 } from "@/lib/resa";
+import { todayStr } from "@/lib/dates";
 import { PAYPAL_ME_LINK, PAYPAL_EMAIL, BANK_DETAILS } from "@/lib/constants";
 import { PAYPAL_ENTRE_PROCHES_1, PAYPAL_ENTRE_PROCHES_2 } from "@/lib/paypalScreenshots";
 import { INTEGRAL_MODES } from "@/components/clientSteps/PaiementResteFlow";
@@ -197,7 +199,33 @@ function ConfirmationTemplate({
   // affichant 270€ pour un speedboat à 150€, le solde de 170€ déjà réglé
   // sur l'activité Louxor précédente n'étant jamais déduit — demande de
   // Mélanie, 2026-12-09).
-  const soldeMontant = paiementProgress(client, reservations, resaOptions, resaTarifs, paiementsEtapes).reste;
+  const paiementProgressInfo = paiementProgress(client, reservations, resaOptions, resaTarifs, paiementsEtapes);
+  // Activités du jour même pas encore rattachées au solde principal (statut
+  // live "attente"/"attente_paypal" — jamais le r.paiement_statut stocké,
+  // qui peut être périmé — et jamais le point de collecte du solde
+  // lui-même, solde_activite_id, qui reste dans le solde groupé ci-dessous)
+  // : un paiement dû CE JOUR, séparé du solde principal prévu plus tard,
+  // doit apparaître comme son propre montant plutôt que d'être fondu dans
+  // un "Solde à régler" unique que le client ne peut pas répartir entre
+  // deux rendez-vous différents (vécu : Elodie Ribière, bon annonçant 260€
+  // d'un coup pour un spa à 50€ le jour même + 210€ pour Orange Bay le
+  // lendemain — demande de Mélanie, 2026-12-09).
+  const activitesAujourdhui = actives.filter((r) => {
+    if (r.date_debut !== todayStr()) return false;
+    if (r.id === client.solde_activite_id) return false;
+    const statut = paiementStatutKey(client, r);
+    return statut === "attente" || statut === "attente_paypal";
+  });
+  const montantAujourdhui = activitesAujourdhui.reduce(
+    (s, r) =>
+      s +
+      Math.max(
+        resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []) - (Number(r.avoir_utilise) || 0),
+        0
+      ),
+    0
+  );
+  const soldeMontant = Math.max(paiementProgressInfo.reste - montantAujourdhui, 0);
   const soldeRdv = soldeRdvInfo(client);
   // `actives`, pas `reservations` brut : sinon un solde_activite_id
   // pointant vers une activité Brouillon/Annulée (donc absente du
@@ -431,14 +459,32 @@ function ConfirmationTemplate({
                 )}
               </>
             )}
+            {montantAujourdhui > 0 && (
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: 15.5,
+                  fontWeight: 600,
+                  paddingTop: client.paiement_type === "acompte" ? 10 : 0,
+                  borderTop: client.paiement_type === "acompte" ? "1px solid rgba(33,28,22,0.12)" : "none",
+                }}
+              >
+                <span>À régler aujourd&apos;hui</span>
+                <span>{euros(montantAujourdhui)}</span>
+              </div>
+            )}
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 fontSize: 15.5,
                 fontWeight: 600,
-                paddingTop: client.paiement_type === "acompte" ? 10 : 0,
-                borderTop: client.paiement_type === "acompte" ? "1px solid rgba(33,28,22,0.12)" : "none",
+                paddingTop: montantAujourdhui > 0 ? 6 : client.paiement_type === "acompte" ? 10 : 0,
+                borderTop:
+                  montantAujourdhui === 0 && client.paiement_type === "acompte"
+                    ? "1px solid rgba(33,28,22,0.12)"
+                    : "none",
               }}
             >
               <span>

@@ -15,6 +15,25 @@ export function todayStr(): string {
   return localDateStr(new Date());
 }
 
+// Un <input type="date"> natif ne devrait renvoyer une valeur que si les 3
+// segments sont valides et complets — mais certains navigateurs ont un bug
+// connu où une année tapée en partie (ex. "202" puis l'utilisateur quitte le
+// champ trop vite) se retrouve complétée à tort avec un zéro en tête plutôt
+// que rejetée, donnant une date du type "0202-01-31" (année 202) au lieu de
+// "2027-01-31" — silencieusement enregistrée telle quelle, ce qui fait à la
+// fois planter l'affichage de l'année (tronquée) et classer l'activité à
+// tort comme "déjà passée" (comparaison de chaînes "0202-..." < date du
+// jour). Vécu : Caroline Mombelli, deux activités 2027 touchées — demande
+// de Mélanie, 2026-12-10. Les appelants de ce helper doivent ignorer le
+// changement (garder l'ancienne valeur) plutôt que d'écrire une date dont
+// l'année n'est pas plausible.
+export function anneeDatePlausible(dateStr: string | null | undefined): boolean {
+  if (!dateStr) return true; // champ vidé : jamais ce bug, toujours accepté
+  const annee = Number(dateStr.slice(0, 4));
+  const courante = new Date().getFullYear();
+  return Number.isInteger(annee) && annee >= courante - 1 && annee <= courante + 5;
+}
+
 export function addDays(dateStr: string, n: number): string {
   const d = new Date(dateStr + "T00:00:00");
   d.setDate(d.getDate() + n);

@@ -73,7 +73,7 @@ import {
   transfertSensOptions,
   senseTransfertAeroport,
 } from "@/lib/resa";
-import { addDays, fmtAnnulationSuffix, todayStr, weekdayFr } from "@/lib/dates";
+import { addDays, anneeDatePlausible, fmtAnnulationSuffix, todayStr, weekdayFr } from "@/lib/dates";
 import { Field } from "@/components/Field";
 import ActivityRedirectAlert from "@/components/ActivityRedirectAlert";
 import JourIndisponibleAlert from "@/components/JourIndisponibleAlert";
@@ -1462,6 +1462,7 @@ export default function AddActivityWizard({
             value={r.date_debut ?? ""}
             onChange={(e) => {
               const newDate = e.target.value || null;
+              if (!anneeDatePlausible(newDate)) return;
               // Pré-remplissage utile à la création (le tarif catalogue par
               // défaut n'a encore jamais été retouché) — mais en édition
               // d'une réservation existante, un changement de date (ex.
@@ -1517,7 +1518,11 @@ export default function AddActivityWizard({
             <input
               type="date"
               value={r.date_fin ?? ""}
-              onChange={(e) => onUpdateReservation(r.id, { date_fin: e.target.value || null })}
+              onChange={(e) => {
+                const newDate = e.target.value || null;
+                if (!anneeDatePlausible(newDate)) return;
+                onUpdateReservation(r.id, { date_fin: newDate });
+              }}
               className="input max-w-[220px]"
             />
           </Field>

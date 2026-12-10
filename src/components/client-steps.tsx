@@ -53,7 +53,7 @@ import { infosManquantesAuto } from "@/lib/infosManquantes";
 import { matchHotel, hotelDisplayForEgypt, hotelsEgyptLines } from "@/lib/hotelHelp";
 import { nomClientPourEgypte } from "@/lib/egyptBlock";
 import { getEurToEgpRate } from "@/lib/exchangeRate";
-import { todayStr, localDateStr } from "@/lib/dates";
+import { todayStr, localDateStr, anneeDatePlausible } from "@/lib/dates";
 import MarquerRembourseModal from "@/components/MarquerRembourseModal";
 import ItineraryView from "@/components/ItineraryView";
 import AddPackModal from "@/components/AddPackModal";
@@ -436,14 +436,20 @@ export function ContactStep({
               <input
                 type="date"
                 value={client.date_debut ?? ""}
-                onChange={(e) => onChange({ date_debut: e.target.value || null })}
+                onChange={(e) => {
+                  const v = e.target.value || null;
+                  if (anneeDatePlausible(v)) onChange({ date_debut: v });
+                }}
                 className="input w-full"
               />
               <span className="text-neutral-400">→</span>
               <input
                 type="date"
                 value={client.date_fin ?? ""}
-                onChange={(e) => onChange({ date_fin: e.target.value || null })}
+                onChange={(e) => {
+                  const v = e.target.value || null;
+                  if (anneeDatePlausible(v)) onChange({ date_fin: v });
+                }}
                 className="input w-full"
               />
             </div>
@@ -2429,7 +2435,7 @@ export function PaiementsStep({
                   <input
                     type="date"
                     value={prevuDate}
-                    onChange={(e) => setPrevuDate(e.target.value)}
+                    onChange={(e) => anneeDatePlausible(e.target.value) && setPrevuDate(e.target.value)}
                     className="input"
                   />
                 </Field>
@@ -2482,7 +2488,7 @@ export function PaiementsStep({
                   <input
                     type="date"
                     value={etapeDate}
-                    onChange={(e) => setEtapeDate(e.target.value)}
+                    onChange={(e) => anneeDatePlausible(e.target.value) && setEtapeDate(e.target.value)}
                     className="input"
                   />
                 </Field>
@@ -2796,7 +2802,10 @@ export function PaiementsStep({
             <input
               type="date"
               value={repriseDateModal}
-              onChange={(e) => setRepriseDateModal(e.target.value || todayStr())}
+              onChange={(e) => {
+                const v = e.target.value || todayStr();
+                if (anneeDatePlausible(v)) setRepriseDateModal(v);
+              }}
               className="mb-4 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm"
             />
             <div className="flex flex-col gap-2">
@@ -2968,9 +2977,10 @@ export function PaiementsStep({
                 <input
                   type="date"
                   value={etapeActiviteConfirm.date}
-                  onChange={(e) =>
-                    setEtapeActiviteConfirm({ ...etapeActiviteConfirm, date: e.target.value || todayStr() })
-                  }
+                  onChange={(e) => {
+                    const v = e.target.value || todayStr();
+                    if (anneeDatePlausible(v)) setEtapeActiviteConfirm({ ...etapeActiviteConfirm, date: v });
+                  }}
                   className="input"
                 />
               </Field>
@@ -3215,7 +3225,10 @@ export function PaiementsStep({
                     <input
                       type="date"
                       value={acompteDateModal.date}
-                      onChange={(e) => setAcompteDateModal({ ...acompteDateModal, date: e.target.value })}
+                      onChange={(e) =>
+                        anneeDatePlausible(e.target.value) &&
+                        setAcompteDateModal({ ...acompteDateModal, date: e.target.value })
+                      }
                       className="input"
                     />
                   </Field>
@@ -3879,9 +3892,10 @@ export function SuiviStep({
                       <input
                         type="date"
                         value={r.date_probleme ?? ""}
-                        onChange={(e) =>
-                          updateRemboursement(r.id, { date_probleme: e.target.value || null })
-                        }
+                        onChange={(e) => {
+                          const v = e.target.value || null;
+                          if (anneeDatePlausible(v)) updateRemboursement(r.id, { date_probleme: v });
+                        }}
                         className="input"
                       />
                     </Field>
@@ -3889,9 +3903,10 @@ export function SuiviStep({
                       <input
                         type="date"
                         value={r.date_remboursement ?? ""}
-                        onChange={(e) =>
-                          updateRemboursement(r.id, { date_remboursement: e.target.value || null })
-                        }
+                        onChange={(e) => {
+                          const v = e.target.value || null;
+                          if (anneeDatePlausible(v)) updateRemboursement(r.id, { date_remboursement: v });
+                        }}
                         className="input"
                       />
                     </Field>
@@ -4192,7 +4207,10 @@ export function SuiviStep({
                   <input
                     type="date"
                     value={a.date_probleme ?? ""}
-                    onChange={(e) => onUpdateAvoir(a.id, { date_probleme: e.target.value || null })}
+                    onChange={(e) => {
+                      const v = e.target.value || null;
+                      if (anneeDatePlausible(v)) onUpdateAvoir(a.id, { date_probleme: v });
+                    }}
                     className="input"
                   />
                 </Field>

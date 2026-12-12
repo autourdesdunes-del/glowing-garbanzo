@@ -190,9 +190,24 @@ export default function ItineraryView({
   }, [client.id]);
 
   const askPickup = (r: Reservation) => {
-    if (!window.confirm("Pick up manquant, voulez-vous ajouter un pick up ?")) return;
-    const val = window.prompt("Pick-up réel (heure égyptienne / lieu) :", "");
-    if (val && val.trim()) onSetPickup(r.id, val.trim());
+    const dejaConfirme = !!r.pickup_reel;
+    if (!dejaConfirme && !window.confirm("Pick up manquant, voulez-vous ajouter un pick up ?")) return;
+    const val = window.prompt("Pick-up réel (heure égyptienne / lieu) :", r.pickup_reel || "");
+    if (!val || !val.trim()) return;
+    const nouveau = val.trim();
+    if (dejaConfirme && nouveau !== r.pickup_reel) {
+      const supabase = createClient();
+      getCurrentUserNom(supabase).then((parNom) => {
+        onUpdateReservation(r.id, {
+          pickup_reel: nouveau,
+          pickup_reel_precedent: r.pickup_reel,
+          pickup_modifie_le: new Date().toISOString(),
+          pickup_modifie_par_nom: parNom,
+        });
+      });
+    } else {
+      onSetPickup(r.id, nouveau);
+    }
   };
 
   const [voirAnnulees, setVoirAnnulees] = useState(false);
@@ -417,7 +432,17 @@ export default function ItineraryView({
             {day && r.date_fin && r.date_fin !== day ? ` → ${fmtDateShort(r.date_fin)}` : ""}
           </span>
           {r.pickup_reel ? (
-            <span>· Pick-up {r.pickup_reel}{r.pickup_veille ? " (la veille)" : ""}</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                askPickup(r);
+              }}
+              className="hover:underline"
+              title="Modifier l'heure"
+            >
+              · Pick-up {r.pickup_reel}{r.pickup_veille ? " (la veille)" : ""}
+            </button>
           ) : (
             <button
               type="button"
@@ -815,10 +840,15 @@ export default function ItineraryView({
                         : ""}
                     </button>
                     {expandedReservation.pickup_reel ? (
-                      <span className="text-[#0F5C56]">
+                      <button
+                        type="button"
+                        onClick={() => askPickup(expandedReservation)}
+                        className="text-[#0F5C56] hover:underline"
+                        title="Modifier l'heure"
+                      >
                         🚐 {expandedReservation.pickup_reel}
                         {expandedReservation.pickup_veille ? " (la veille)" : ""}
-                      </span>
+                      </button>
                     ) : (
                       <button
                         type="button"
@@ -830,6 +860,11 @@ export default function ItineraryView({
                     )}
                   </span>
                 </DetailRow>
+              )}
+              {expandedReservation.pickup_modifie_le && (
+                <p className="-mt-1 pb-1 text-right text-[11px] text-neutral-400">
+                  modifié : {expandedReservation.pickup_reel_precedent} → {expandedReservation.pickup_reel}
+                </p>
               )}
               <button
                 type="button"

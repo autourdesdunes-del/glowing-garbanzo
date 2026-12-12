@@ -314,6 +314,12 @@ export type Reservation = {
   // transfert aéroport...) — retire la réservation de "Pick-ups manquants"
   // sans jamais demander de remplir pickup_reel.
   pickup_non_requis: boolean;
+  // Trace d'une correction de pick-up après une première confirmation —
+  // jamais renseignés à la toute première saisie, seulement quand l'heure
+  // change ensuite (ex. chauffeur en avance/retard le matin même).
+  pickup_reel_precedent: string;
+  pickup_modifie_le: string | null;
+  pickup_modifie_par_nom: string;
   point_rdv: string;
   inclus: string;
   non_inclus: string;

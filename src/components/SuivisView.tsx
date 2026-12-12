@@ -265,6 +265,10 @@ export default function SuivisView({
   // Caire en mini-bus, pick-up 23:35 la veille pour un départ très matinal)
   // — voir pickup_veille dans types.ts.
   const [pickupVeilleDrafts, setPickupVeilleDrafts] = useState<Record<string, boolean>>({});
+  // Pick-ups déjà confirmés rouverts en édition (voir "Modifier l'heure" plus
+  // bas) — mêmes pickupDrafts/pickupVeilleDrafts que pour une première
+  // saisie, juste préremplis avec la valeur actuelle à l'ouverture.
+  const [pickupEditingIds, setPickupEditingIds] = useState<Set<string>>(new Set());
   const [chambreDrafts, setChambreDrafts] = useState<Record<string, string>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [rdvModalClientId, setRdvModalClientId] = useState<string | null>(null);
@@ -918,11 +922,69 @@ export default function SuivisView({
                         >
                           {client.nom || "Sans nom"}
                         </button>
-                        <span className="rounded-full bg-[#171717]/10 px-2 py-0.5 text-[11px] text-[#171717]">
-                          Pick-up {r.pickup_reel}
-                          {r.pickup_veille ? " (la veille)" : ""}
-                        </span>
+                        {pickupEditingIds.has(r.id) ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              autoFocus
+                              value={pickupDrafts[r.id] ?? ""}
+                              onChange={(e) => setPickupDrafts((d) => ({ ...d, [r.id]: e.target.value }))}
+                              className="input w-28 text-[11px]"
+                            />
+                            <label className="flex items-center gap-1 text-[11px] text-neutral-500">
+                              <input
+                                type="checkbox"
+                                checked={pickupVeilleDrafts[r.id] ?? false}
+                                onChange={(e) =>
+                                  setPickupVeilleDrafts((d) => ({ ...d, [r.id]: e.target.checked }))
+                                }
+                              />
+                              la veille
+                            </label>
+                            <button
+                              onClick={() => {
+                                const val = (pickupDrafts[r.id] || "").trim();
+                                if (!val) return;
+                                getCurrentUserNom(supabase).then((parNom) => {
+                                  onUpdateReservation(r.id, {
+                                    pickup_reel: val,
+                                    pickup_veille: pickupVeilleDrafts[r.id] ?? false,
+                                    pickup_reel_precedent: r.pickup_reel,
+                                    pickup_modifie_le: new Date().toISOString(),
+                                    pickup_modifie_par_nom: parNom,
+                                  });
+                                });
+                                setPickupEditingIds((s) => {
+                                  const next = new Set(s);
+                                  next.delete(r.id);
+                                  return next;
+                                });
+                              }}
+                              className="rounded-md bg-[#171717] px-2 py-1 text-[11px] font-medium text-white"
+                            >
+                              Enregistrer
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setPickupDrafts((d) => ({ ...d, [r.id]: r.pickup_reel }));
+                              setPickupVeilleDrafts((d) => ({ ...d, [r.id]: r.pickup_veille }));
+                              setPickupEditingIds((s) => new Set(s).add(r.id));
+                            }}
+                            className="rounded-full bg-[#171717]/10 px-2 py-0.5 text-[11px] text-[#171717] hover:bg-[#171717]/20"
+                            title="Modifier l'heure"
+                          >
+                            Pick-up {r.pickup_reel}
+                            {r.pickup_veille ? " (la veille)" : ""} ✎
+                          </button>
+                        )}
                       </div>
+                      {r.pickup_modifie_le && (
+                        <p className="mb-1.5 text-[10px] text-neutral-400">
+                          modifié : {r.pickup_reel_precedent} → {r.pickup_reel}
+                        </p>
+                      )}
                       <PickupActivityCard
                         r={r}
                         client={client}

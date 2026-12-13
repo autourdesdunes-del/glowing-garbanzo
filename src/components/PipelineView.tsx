@@ -293,10 +293,14 @@ export default function PipelineView({
   const clearSelection = () => setSelectedIds(new Set());
 
   // Barre d'actions groupées, affichée dès qu'une sélection existe (vues
-  // "statut" uniquement, jamais en groupBy="timing") — placée en bas du
-  // conteneur, pas de la fenêtre, pour ne jamais recouvrir la nav globale.
+  // "statut" uniquement, jamais en groupBy="timing"). Fixe en bas de la
+  // FENÊTRE (pas du conteneur) : la page n'est pas réellement contrainte en
+  // hauteur (des centaines de cartes non virtualisées la rendent bien plus
+  // haute que l'écran), un simple élément en fin de flux se retrouvait donc
+  // à des dizaines de milliers de pixels plus bas, invisible en pratique.
+  // `md:left-56` évite de recouvrir la barre latérale (w-56) sur desktop.
   const bulkBar = selectable && selectedIds.size > 0 && (
-    <div className="flex flex-shrink-0 items-center gap-2 border-t border-[#666666]/15 bg-white px-4 py-2">
+    <div className="fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-[#666666]/15 bg-white px-4 py-2 shadow-[0_-2px_8px_rgba(0,0,0,0.08)] md:left-56">
       <span className="text-xs font-medium text-[#171717]">
         {selectedIds.size} sélectionné{selectedIds.size > 1 ? "s" : ""}
       </span>

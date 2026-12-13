@@ -61,6 +61,151 @@ function soldePaiementInfo(client: Client, soldeMontant: number) {
   return { mode, label: modeInfo?.label || null, isPaypal, url };
 }
 
+// client.reprise_mode est écrit dans le même vocabulaire texte que
+// client.solde_mode ("PayPal", "Virement bancaire"...), pas dans les clés
+// d'INTEGRAL_MODES ("paypal", "virement"...) que soldePaiementInfo renvoie
+// et que tout le reste de ce fichier compare — sans cette table de
+// conversion, une reprise en PayPal/virement/CB ne matchait jamais
+// `soldeInfo.isPaypal`/`soldeInfo.mode === "virement"` plus bas.
+const REPRISE_MODE_TO_INTEGRAL_KEY: Record<string, string> = {
+  PayPal: "paypal",
+  "Virement bancaire": "virement",
+  "Carte bleue": "cb",
+  "Espèces EUR": "activite_eur",
+  "Espèces EGP": "activite_egp",
+  "Modes différents": "activite_mixte",
+};
+
+// Le règlement effectif à présenter au client sur ce bon : soit une reprise
+// en cours (nouvelle activité ajoutée après un solde déjà soldé, voir
+// client.reprise_*), soit le règlement d'origine (client.solde_*/
+// paiement_integral_mode). Les deux étaient jusqu'ici mélangés — un bon
+// régénéré après une reprise continuait de citer l'ancienne activité de
+// collecte (souvent déjà passée) et l'ancien mode, jamais la reprise PayPal
+// réellement en cours (vécu sur BENZIDOUR Benamar — demande de Mélanie,
+// 2026-12-13). Toujours ce règlement-ci qui doit apparaître sur le bon :
+// une reprise, par nature, est TOUJOURS plus récente que le règlement
+// d'origine qu'elle complète.
+function soldeEffectif(
+  client: Client,
+  actives: Reservation[],
+  soldeMontantOrigine: number
+): {
+  montant: number;
+  mode: string | null;
+  isPaypal: boolean;
+  paypalUrl: string | null;
+  activite: Reservation | null;
+  rdv: { date: string | null; heure: string; lieu: string } | null;
+  date: string | null;
+  dateDepassee: boolean;
+} {
+  const repriseEnCours = Number(client.reprise_montant) > 0;
+  if (repriseEnCours) {
+    const montant = Number(client.reprise_montant) || 0;
+    const mode = REPRISE_MODE_TO_INTEGRAL_KEY[client.reprise_mode] || null;
+    const isPaypal = mode === "paypal";
+    const activite = client.reprise_activite_id
+      ? actives.find((r) => r.id === client.reprise_activite_id) || null
+      : null;
+    const date = activite?.date_debut || null;
+    return {
+      montant,
+      mode,
+      isPaypal,
+      paypalUrl: isPaypal && PAYPAL_ME_LINK ? `${PAYPAL_ME_LINK}/${paypalAmountSegment(montant)}` : null,
+      activite,
+      rdv: null, // une reprise ne passe jamais par un rendez-vous dédié
+      date,
+      dateDepassee: !!date && date < todayStr(),
+    };
+  }
+  const rdv = soldeRdvInfo(client);
+  const activite = client.solde_activite_id
+    ? actives.find((r) => r.id === client.solde_activite_id) || null
+    : null;
+  const { isPaypal, url, mode } = soldePaiementInfo(client, soldeMontantOrigine);
+  const date = rdv?.date || activite?.date_debut || null;
+  return {
+    montant: soldeMontantOrigine,
+    mode,
+    isPaypal,
+    paypalUrl: url,
+    activite,
+    rdv,
+    date,
+    dateDepassee: !!date && date < todayStr(),
+  };
+}
+
+// Calcul partagé entre le gabarit affiché (ConfirmationTemplate) et le
+// composant qui pilote la génération (ConfirmationDocumentStage, qui doit
+// savoir À L'AVANCE si un 2e QR code PayPal — celui du solde/de la reprise,
+// distinct de celui de l'acompte — doit être préparé avant de rasteriser.
+// Une seule source de vérité pour ne jamais laisser les deux diverger.
+function calculerActivesEtSolde(
+  client: Client,
+  reservations: Reservation[],
+  resaOptions: Record<string, ReservationOption[]>,
+  resaTarifs: Record<string, ReservationTarif[]>,
+  paiementsEtapes: PaiementEtape[]
+) {
+  // Un bon de confirmation envoyé au client ne doit jamais lister une
+  // activité encore en Brouillon (prix/détails pas finalisés) comme si elle
+  // était réservée — même filtre que la facture (generateClientDocument.ts).
+  const actives = reservationsActives(reservations)
+    .filter((r) => r.statut_resa === "Confirmée")
+    .filter((r) => r.date_debut)
+    .slice()
+    .sort((a, b) => (a.date_debut || "").localeCompare(b.date_debut || ""));
+
+  const { acompteMontant } = acomptePaypalInfo(client);
+  const paiementProgressInfo = paiementProgress(client, reservations, resaOptions, resaTarifs, paiementsEtapes);
+  const etapesSum = paiementsEtapes.reduce((s, e) => s + (Number(e.montant) || 0), 0);
+  // Activités du jour même pas encore rattachées au solde principal (statut
+  // live "attente"/"attente_paypal" — jamais le r.paiement_statut stocké,
+  // qui peut être périmé — et jamais le point de collecte du solde
+  // lui-même, solde_activite_id/reprise_activite_id, qui restent dans le
+  // solde groupé) : un paiement dû CE JOUR, séparé du solde principal prévu
+  // plus tard, doit apparaître comme son propre montant plutôt que d'être
+  // fondu dans un "Solde à régler" unique (vécu : Elodie Ribière, demande de
+  // Mélanie, 2026-12-09).
+  const activitesAujourdhui = actives.filter((r) => {
+    if (r.date_debut !== todayStr()) return false;
+    if (r.id === client.solde_activite_id) return false;
+    if (r.id === client.reprise_activite_id) return false;
+    const statut = paiementStatutKey(client, r);
+    return statut === "attente" || statut === "attente_paypal";
+  });
+  const idsAujourdhui = new Set(activitesAujourdhui.map((r) => r.id));
+  const montantAujourdhui = activitesAujourdhui.reduce(
+    (s, r) =>
+      s +
+      Math.max(
+        resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []) - (Number(r.avoir_utilise) || 0),
+        0
+      ),
+    0
+  );
+  const activesHorsAujourdhui = actives.filter((r) => !idsAujourdhui.has(r.id));
+  const totalSejourHorsAujourdhui = activesHorsAujourdhui.reduce(
+    (s, r) => s + resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []),
+    0
+  );
+  const avoirUtilise = activesHorsAujourdhui.reduce((s, r) => s + (Number(r.avoir_utilise) || 0), 0);
+  // L'acompte se soustrait toujours sur son montant PRÉVU (acompteMontant),
+  // jamais seulement s'il est déjà réellement encaissé (acompte_paye) — voir
+  // le commentaire détaillé historique sur ce point (Gwenaëlle Robert,
+  // Julie Bosredon, 2026-12-09) dans l'ancien emplacement de ce calcul.
+  const soldeCouvert = client.solde_paye ? paiementProgressInfo.soldeMontantRegle : 0;
+  const soldeMontantOrigine = Math.max(
+    totalSejourHorsAujourdhui - acompteMontant - etapesSum - avoirUtilise - soldeCouvert,
+    0
+  );
+  const solde = soldeEffectif(client, actives, soldeMontantOrigine);
+  return { actives, montantAujourdhui, solde };
+}
+
 // Bon de confirmation envoyé au client une fois son séjour réservé —
 // remplace la suite de messages WhatsApp manuscrits (bons Kommo un par un +
 // conditions + PayPal + solde, cf. retour de Mélanie du 2026-09-01 : "assez
@@ -140,6 +285,7 @@ function ConfirmationTemplate({
   paiementsEtapes = [],
   hotelVille,
   qrDataUrl,
+  qrDataUrlSolde,
   activitesAffichees = null,
 }: {
   client: Client;
@@ -149,6 +295,10 @@ function ConfirmationTemplate({
   paiementsEtapes?: PaiementEtape[];
   hotelVille?: string;
   qrDataUrl?: string | null;
+  // QR code du lien PayPal du SOLDE (reprise ou règlement d'origine) —
+  // distinct de qrDataUrl (celui de l'acompte) : les deux peuvent coexister
+  // sur un même bon (acompte encore dû + reprise PayPal en même temps).
+  qrDataUrlSolde?: string | null;
   // Sous-ensemble d'activités à faire figurer dans le programme (ex: on
   // renvoie un bon seulement pour une nouvelle activité ajoutée après coup,
   // sans réafficher les anciennes déjà passées et réglées) — null affiche
@@ -159,14 +309,13 @@ function ConfirmationTemplate({
   // Mélanie, 2026-10-18).
   activitesAffichees?: string[] | null;
 }) {
-  // Un bon de confirmation envoyé au client ne doit jamais lister une
-  // activité encore en Brouillon (prix/détails pas finalisés) comme si elle
-  // était réservée — même filtre que la facture (generateClientDocument.ts).
-  const actives = reservationsActives(reservations)
-    .filter((r) => r.statut_resa === "Confirmée")
-    .filter((r) => r.date_debut)
-    .slice()
-    .sort((a, b) => (a.date_debut || "").localeCompare(b.date_debut || ""));
+  const { actives, montantAujourdhui, solde } = calculerActivesEtSolde(
+    client,
+    reservations,
+    resaOptions,
+    resaTarifs,
+    paiementsEtapes
+  );
 
   const activesProgramme = activitesAffichees
     ? actives.filter((r) => activitesAffichees.includes(r.id))
@@ -182,82 +331,12 @@ function ConfirmationTemplate({
   );
   const estPartiel = activesProgramme.length !== actives.length;
   const { acompteMontant, acomptePaypal, url: paypalUrl } = acomptePaypalInfo(client);
-  // Un bon régénéré après un règlement partiel supplémentaire ("+ Ajouter
-  // une étape", même mécanisme que resteApresAcompte dans client-steps.tsx)
-  // ou un avoir déjà appliqué à une activité doit en tenir compte, sinon le
-  // solde annoncé au client est surévalué — il paraît devoir encore tout le
-  // "solde initial" alors qu'une partie a déjà été réglée ou couverte par
-  // un avoir.
-  const paiementProgressInfo = paiementProgress(client, reservations, resaOptions, resaTarifs, paiementsEtapes);
-  const etapesSum = paiementsEtapes.reduce((s, e) => s + (Number(e.montant) || 0), 0);
-  // Activités du jour même pas encore rattachées au solde principal (statut
-  // live "attente"/"attente_paypal" — jamais le r.paiement_statut stocké,
-  // qui peut être périmé — et jamais le point de collecte du solde
-  // lui-même, solde_activite_id, qui reste dans le solde groupé ci-dessous)
-  // : un paiement dû CE JOUR, séparé du solde principal prévu plus tard,
-  // doit apparaître comme son propre montant plutôt que d'être fondu dans
-  // un "Solde à régler" unique que le client ne peut pas répartir entre
-  // deux rendez-vous différents (vécu : Elodie Ribière, bon annonçant 260€
-  // d'un coup pour un spa à 50€ le jour même + 210€ pour Orange Bay le
-  // lendemain — demande de Mélanie, 2026-12-09). Exclues du calcul du solde
-  // principal ci-dessous (totalSejour/avoirUtilise) pour ne jamais compter
-  // leur propre avoir deux fois.
-  const activitesAujourdhui = actives.filter((r) => {
-    if (r.date_debut !== todayStr()) return false;
-    if (r.id === client.solde_activite_id) return false;
-    const statut = paiementStatutKey(client, r);
-    return statut === "attente" || statut === "attente_paypal";
-  });
-  const idsAujourdhui = new Set(activitesAujourdhui.map((r) => r.id));
-  const montantAujourdhui = activitesAujourdhui.reduce(
-    (s, r) =>
-      s +
-      Math.max(
-        resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []) - (Number(r.avoir_utilise) || 0),
-        0
-      ),
-    0
-  );
-  const activesHorsAujourdhui = actives.filter((r) => !idsAujourdhui.has(r.id));
-  const totalSejourHorsAujourdhui = activesHorsAujourdhui.reduce(
-    (s, r) => s + resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []),
-    0
-  );
-  const avoirUtilise = activesHorsAujourdhui.reduce((s, r) => s + (Number(r.avoir_utilise) || 0), 0);
-  // L'acompte se soustrait toujours sur son montant PRÉVU (acompteMontant),
-  // jamais seulement s'il est déjà réellement encaissé (acompte_paye) :
-  // un bon de confirmation s'envoie justement AVANT tout encaissement, pour
-  // annoncer les conditions de paiement (acompte puis solde) — utiliser
-  // paiementProgress().reste ici (qui ne compte l'acompte que s'il est
-  // acompte_paye=true) faisait apparaître tout l'acompte comme encore dû
-  // dans le solde, en plus d'être réclamé séparément juste au-dessus (vécu :
-  // Gwenaëlle Robert, bon annonçant 440€ de solde sur place en plus des
-  // 100€ d'acompte PayPal, pour un séjour total de 440€ — demande de
-  // Mélanie, 2026-12-09).
-  // En revanche un solde déjà réglé sur une activité PRÉCÉDENTE
-  // (client.solde_paye/solde_montant_recu, voir paiementProgress) doit bien
-  // rester déduit une fois réellement soldé : sans ça, un bon de
-  // confirmation envoyé pour une nouvelle activité ajoutée après un solde
-  // déjà soldé réclamait tout le séjour une seconde fois (vécu : Julie
-  // Bosredon, bon affichant 270€ pour un speedboat à 150€, le solde de
-  // 170€ déjà réglé sur l'activité Louxor précédente n'étant jamais
-  // déduit — demande de Mélanie, 2026-12-09).
-  const soldeCouvert = client.solde_paye ? paiementProgressInfo.soldeMontantRegle : 0;
-  const soldeMontant = Math.max(
-    totalSejourHorsAujourdhui - acompteMontant - etapesSum - avoirUtilise - soldeCouvert,
-    0
-  );
-  const soldeRdv = soldeRdvInfo(client);
-  // `actives`, pas `reservations` brut : sinon un solde_activite_id
-  // pointant vers une activité Brouillon/Annulée (donc absente du
-  // programme listé plus haut et de totalSejour) s'affichait quand même
-  // ici comme point de collecte — incohérence visible par le client entre
-  // le programme annoncé et l'activité citée pour le règlement du solde.
-  const soldeActivite = client.solde_activite_id
-    ? actives.find((r) => r.id === client.solde_activite_id) || null
-    : null;
-  const soldeDate = soldeRdv?.date || soldeActivite?.date_debut || null;
-  const soldeInfo = soldePaiementInfo(client, soldeMontant);
+  const soldeMontant = solde.montant;
+  const soldeRdv = solde.rdv;
+  const soldeActivite = solde.activite;
+  const soldeDate = solde.date;
+  const soldeDateDepassee = solde.dateDepassee;
+  const soldeInfo = { mode: solde.mode, isPaypal: solde.isPaypal, url: solde.paypalUrl };
   const soldeEgp = soldeInfo.mode === "activite_egp";
   const soldeMixte = soldeInfo.mode === "activite_mixte";
   const soldeDevise = soldeEgp ? "en livres égyptiennes (EGP)" : soldeMixte ? "en euros et en livres égyptiennes (EGP)" : "en euros";
@@ -518,7 +597,19 @@ function ConfirmationTemplate({
               <span>{euros(soldeMontant)}</span>
             </div>
             <div style={{ fontSize: 13.5, color: "#5C5342", lineHeight: 1.7, marginTop: 6 }}>
-              {soldeRdv ? (
+              {soldeDateDepassee ? (
+                // Un règlement dont la seule date connue (rendez-vous ou
+                // activité de collecte) est déjà passée ne doit jamais être
+                // présenté au client comme s'il restait à prévoir "le ..." —
+                // ça ne veut plus rien dire. Vécu sur BENZIDOUR Benamar :
+                // bon citant "lors de l'activité Le Caire 2 jours le 12
+                // décembre" alors que cette date était déjà passée (demande
+                // de Mélanie, 2026-12-13).
+                <strong style={{ color: "#A32D2D" }}>
+                  ⚠ Le rendez-vous/l&apos;activité prévu pour ce règlement est déjà passé — merci de nous
+                  recontacter pour convenir d&apos;un nouveau mode ou d&apos;une nouvelle date.
+                </strong>
+              ) : soldeRdv ? (
                 <>
                   <strong>En espèces en euros,</strong> lors d&apos;un rendez-vous dédié
                   {soldeRdv.date ? (
@@ -558,19 +649,52 @@ function ConfirmationTemplate({
                 </>
               ) : soldeInfo.isPaypal ? (
                 <>
-                  <strong>Via PayPal</strong>
                   {soldeInfo.url ? (
-                    <>
-                      {" "}
-                      —{" "}
-                      <a href={soldeInfo.url} style={{ color: "#8B7F63" }}>
-                        payer {euros(soldeMontant)} sur PayPal ↗
+                    <div style={{ display: "flex", gap: 8, marginBottom: 10, alignItems: "center" }}>
+                      <a
+                        href={soldeInfo.url}
+                        style={{
+                          flex: 1,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          textAlign: "center",
+                          background: "#211C16",
+                          color: "#FFFFFF",
+                          fontSize: 14.5,
+                          fontWeight: 600,
+                          borderRadius: 8,
+                          padding: "11px 10px",
+                          textDecoration: "none",
+                        }}
+                      >
+                        Payer {euros(soldeMontant)} sur PayPal ↗
                       </a>
-                    </>
+                      {qrDataUrlSolde && (
+                        <div
+                          style={{
+                            background: "#FFFFFF",
+                            borderRadius: 8,
+                            padding: 4,
+                            flexShrink: 0,
+                            lineHeight: 0,
+                          }}
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={qrDataUrlSolde}
+                            alt="QR code de paiement PayPal"
+                            style={{ width: 48, height: 48 }}
+                          />
+                        </div>
+                      )}
+                    </div>
                   ) : (
-                    <> — adresse PayPal : {PAYPAL_EMAIL}</>
+                    <div style={{ marginBottom: 10 }}>
+                      <strong>Via PayPal</strong> — adresse PayPal : {PAYPAL_EMAIL}
+                    </div>
                   )}
-                  . Pensez à sélectionner <strong>« paiement entre proches »</strong> pour éviter une taxe de 3,1 %
+                  Pensez à sélectionner <strong>« paiement entre proches »</strong> pour éviter une taxe de 3,1 %
                   (voir les questions fréquentes ci-dessous).
                 </>
               ) : soldeInfo.mode === "virement" ? (
@@ -615,7 +739,7 @@ function ConfirmationTemplate({
               montant d&apos;une activité. À défaut de paiement intégral remis ce jour-là, l&apos;agence se réserve le
               droit de reporter ou d&apos;annuler
               cette activité ou toute autre prochaine activité non réglée
-              {soldeDate ? ` le ${fmtDateLong(soldeDate)}` : ""}.
+              {soldeDate && !soldeDateDepassee ? ` le ${fmtDateLong(soldeDate)}` : ""}.
             </div>
           </div>
         </Section>
@@ -719,6 +843,9 @@ export default function ConfirmationDocumentStage({
   const ref = useRef<HTMLDivElement>(null);
   // undefined = pas encore calculé, null = pas de PayPal sur ce séjour.
   const [qrDataUrl, setQrDataUrl] = useState<string | null | undefined>(undefined);
+  // QR du solde/de la reprise — distinct de celui de l'acompte ci-dessus,
+  // les deux pouvant coexister sur un même bon (voir soldeEffectif).
+  const [qrDataUrlSolde, setQrDataUrlSolde] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     if (!client) {
@@ -740,7 +867,26 @@ export default function ConfirmationDocumentStage({
   }, [client]);
 
   useEffect(() => {
-    if (!client || !format || qrDataUrl === undefined) return;
+    if (!client) {
+      setQrDataUrlSolde(undefined);
+      return;
+    }
+    const { solde } = calculerActivesEtSolde(client, reservations, resaOptions, resaTarifs, paiementsEtapes);
+    if (!solde.paypalUrl) {
+      setQrDataUrlSolde(null);
+      return;
+    }
+    let cancelled = false;
+    QRCode.toDataURL(solde.paypalUrl, { width: 200, margin: 1 }).then((dataUrl) => {
+      if (!cancelled) setQrDataUrlSolde(dataUrl);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, reservations, resaOptions, resaTarifs, paiementsEtapes]);
+
+  useEffect(() => {
+    if (!client || !format || qrDataUrl === undefined || qrDataUrlSolde === undefined) return;
     let cancelled = false;
     const run = async () => {
       await document.fonts.ready;
@@ -842,7 +988,7 @@ export default function ConfirmationDocumentStage({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, format, qrDataUrl, activitesAffichees]);
+  }, [client, format, qrDataUrl, qrDataUrlSolde, activitesAffichees]);
 
   if (!client || !format) return null;
 
@@ -857,6 +1003,7 @@ export default function ConfirmationDocumentStage({
           paiementsEtapes={paiementsEtapes}
           hotelVille={hotelVille}
           qrDataUrl={qrDataUrl}
+          qrDataUrlSolde={qrDataUrlSolde}
           activitesAffichees={activitesAffichees}
         />
       </div>

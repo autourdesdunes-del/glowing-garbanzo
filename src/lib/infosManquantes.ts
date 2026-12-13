@@ -100,8 +100,17 @@ export function infosManquantesAuto(
   // Signalé tant qu'aucun acompte n'est réglé — y compris avant que le mode
   // de paiement soit choisi (paiement_type vide au départ pour presque tous
   // les clients, donc l'exiger empêchait l'alerte de jamais apparaître).
-  // Seul un paiement intégral explicitement choisi lève l'alerte.
-  if (client.paiement_type !== "integral" && !client.acompte_paye) {
+  // Un paiement intégral explicitement choisi lève l'alerte, de même qu'un
+  // acompte dont le mode a été explicitement réglé sur autre chose que
+  // PayPal — ce badge nomme spécifiquement PayPal, il ne doit pas rester
+  // affiché pour un acompte en espèces/CB/virement/EGP (vécu sur Julie
+  // WYPYCH, qui payait tout sur place en espèces — demande de Mélanie,
+  // 2026-12-13).
+  if (
+    client.paiement_type !== "integral" &&
+    !client.acompte_paye &&
+    !(client.paiement_type === "acompte" && client.acompte_mode !== "PayPal")
+  ) {
     result.push(INFO_MANQUANTE_AUTO_ACOMPTE);
   }
   // Une activité annulée après coup gardait billet_requis à true et
@@ -153,7 +162,10 @@ const MANUEL_RESOLU: Record<string, (client: Client) => boolean> = {
   [INFO_MANQUANTE_AUTO_CHAMBRE]: (c) =>
     c.type_hebergement === "airbnb" ? !!c.airbnb_appartement.trim() : !!c.chambre.trim(),
   [INFO_MANQUANTE_AUTO_WHATSAPP]: (c) => !!c.telephone.trim(),
-  [INFO_MANQUANTE_AUTO_ACOMPTE]: (c) => c.paiement_type === "integral" || c.acompte_paye,
+  [INFO_MANQUANTE_AUTO_ACOMPTE]: (c) =>
+    c.paiement_type === "integral" ||
+    c.acompte_paye ||
+    (c.paiement_type === "acompte" && c.acompte_mode !== "PayPal"),
   [INFO_MANQUANTE_AUTO_PASSEPORT]: (c) => c.passeport_photos.length > 0,
   [INFO_MANQUANTE_AUTO_RELATION]: (c) => !!c.relation_grace_a.trim(),
 };

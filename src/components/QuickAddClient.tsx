@@ -723,7 +723,27 @@ export default function QuickAddClient({
               </div>
               <button
                 type="button"
-                onClick={reset}
+                onClick={() => {
+                  // Un dossier fermé avant la fin de l'étape Séjour, mais
+                  // déjà marqué "Client confirmé" à l'étape 2, ne doit
+                  // jamais rester enregistré tel quel : sans hôtel/dates/
+                  // voyageurs, c'est un dossier cassé qui pollue les listes
+                  // de clients confirmés (vécu sur Julie WYPYCH : 0 adulte,
+                  // pas d'hôtel, pas de dates, mais bien "Client confirmé"
+                  // — demande de Mélanie, 2026-12-13). On le repasse en
+                  // Prospect plutôt que de bloquer la fermeture — l'employée
+                  // garde la main pour le compléter plus tard sans que
+                  // personne ne pense à tort qu'il est prêt.
+                  if (
+                    clientId &&
+                    (answers.statut ?? defaultStatut) === "Client confirmé" &&
+                    (!answers.adultes || !answers.hotel?.trim() || !answers.date_debut || !answers.date_fin)
+                  ) {
+                    onUpdateClient(clientId, { statut: "Prospect" });
+                    toast("Dossier incomplet (hôtel/dates/voyageurs manquants) — repassé en Prospect.");
+                  }
+                  reset();
+                }}
                 className="text-[#666666] hover:text-[#171717]"
               >
                 ✕

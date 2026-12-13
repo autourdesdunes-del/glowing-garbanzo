@@ -447,6 +447,12 @@ export function PaiementResteFlow({
         solde_rdv_heure: "",
         solde_rdv_lieu: "",
       });
+      // Même geste que confirmerReprise/marquerRepriseRegleeGlobal : le badge
+      // indépendant par activité (r.paiement_statut) doit refléter tout de
+      // suite où/comment le solde sera collecté, sans attendre qu'on vienne
+      // le changer à la main dans le menu déroulant (vécu sur Aurélie PRIEM,
+      // badge resté sur "En attente" — demande de Mélanie, 2026-12-13).
+      onUpdateReservation(r.id, { paiement_statut: "activite_eur" });
     }
   };
 
@@ -1162,6 +1168,9 @@ export function PaiementResteFlow({
                     egp_taux: egpModal.rate,
                     egp_montant: Math.round(montantACouvrir * egpModal.rate),
                   });
+                  // Même geste que pour le cash EUR ci-dessus — voir
+                  // assignerActivite().
+                  onUpdateReservation(egpModal.r.id, { paiement_statut: "activite_egp" });
                   setEgpModal(null);
                 }}
                 className="rounded-md bg-[#171717] px-3 py-1.5 text-sm font-medium text-white hover:opacity-90"

@@ -105,10 +105,25 @@ function soldeEffectif(
     const montant = Number(client.reprise_montant) || 0;
     const mode = REPRISE_MODE_TO_INTEGRAL_KEY[client.reprise_mode] || null;
     const isPaypal = mode === "paypal";
-    const activite = client.reprise_activite_id
+    // reprise_activite_id est TOUJOURS renseigné pour une reprise (c'est
+    // l'activité qui l'a déclenchée), même en PayPal/virement/CB — mais le
+    // gabarit plus bas traite "une activité de collecte connue" comme
+    // synonyme de "à régler en espèces sur place" (soldeActivite prioritaire
+    // sur soldeInfo.isPaypal). Sans ce filtre, une reprise PayPal retombait
+    // à tort sur le texte "en espèces... lors de l'activité X", sans bouton
+    // ni QR PayPal — repéré en testant ce correctif avant de le livrer.
+    const modeCashActivite = mode === "activite_eur" || mode === "activite_egp" || mode === "activite_mixte";
+    const activite =
+      client.reprise_activite_id && modeCashActivite
+        ? actives.find((r) => r.id === client.reprise_activite_id) || null
+        : null;
+    // La date de référence (pour l'alerte "déjà passé") doit elle rester
+    // celle de l'activité cible même hors espèces — un reprise PayPal
+    // rattachée à une activité déjà passée reste un cas à signaler.
+    const activiteCible = client.reprise_activite_id
       ? actives.find((r) => r.id === client.reprise_activite_id) || null
       : null;
-    const date = activite?.date_debut || null;
+    const date = activiteCible?.date_debut || null;
     return {
       montant,
       mode,

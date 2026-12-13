@@ -959,6 +959,28 @@ function AppShellInner({
   const retryTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const errorToastShown = useRef<Record<string, boolean>>({});
 
+  // Un patch mis en file par queuePatch mais pas encore flushSave (debounce
+  // de 600ms, voir plus bas) n'a jamais été envoyé à Supabase tant qu'il est
+  // là — un rechargement/fermeture pile à ce moment-là le perd en silence,
+  // sans jamais avoir touché la base (vécu : Amina et Lucy, hôtel/dates/
+  // voyageurs/paiement disparus, seuls le nom et les activités — écrits
+  // immédiatement ailleurs, pas par ce mécanisme — avaient survécu). Ne
+  // répare rien après coup, mais empêche que ça se reproduise : demande de
+  // Mélanie, 2026-12-13.
+  useEffect(() => {
+    const handler = (e: BeforeUnloadEvent) => {
+      const enAttente = Object.values(pendingPatches.current).some(
+        (patch) => patch && Object.keys(patch).length > 0
+      );
+      if (enAttente || saveState === "saving") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [saveState]);
+
   // Répercute un changement de statut fait dans le CRM vers le lead Kommo
   // correspondant (écriture CRM → Kommo) — best-effort, en tâche de fond :
   // un échec réseau ici ne doit jamais bloquer/annuler l'action dans le CRM.

@@ -123,6 +123,22 @@ type Mode =
   | "generateur"
   | "recap";
 
+const MODE_VALUES: Mode[] = [
+  "dashboard",
+  "team",
+  "prospects",
+  "catalogue",
+  "suivis",
+  "planning",
+  "preview",
+  "help",
+  "direction",
+  "manager",
+  "rh",
+  "generateur",
+  "recap",
+];
+
 // Mis en pause le 31/08/2026 à la demande de Mélanie — remettre à true pour
 // réactiver. Le composant et son câblage restent intacts, juste pas monté.
 const NOUVEAU_CLIENT_CONFIRME_ALERT_ACTIVE = false;
@@ -566,6 +582,18 @@ function AppShellInner({
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Lien direct vers une page (ex. https://.../#catalogue) — lu une seule
+  // fois, après le chargement initial, pour ouvrir directement la bonne vue
+  // (y compris à l'ouverture dans un nouvel onglet). L'effet de restriction
+  // ci-dessous repasse en dashboard si la vue est masquée pour ce profil :
+  // c'est volontaire, le lien direct ne doit pas contourner nav_masque.
+  useEffect(() => {
+    if (!loaded) return;
+    const hash = window.location.hash.replace(/^#/, "");
+    if ((MODE_VALUES as string[]).includes(hash)) setMode(hash as Mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
 
   // Signal de présence pour le rapport Manager > Gestion équipe ("dernière
   // activité") — pas à chaque action (trop de writes), juste tant que

@@ -139,6 +139,14 @@ export function prospectRelanceUrgente(c: Client): boolean {
   // suffisent pour justifier l'action, peu importe la proximité du séjour
   // (encore une estimation la plupart du temps à ce stade).
   if (c.statut === "Programme envoyé" || c.statut === "Demande d'infos envoyée") {
+    // Même garde "séjour pas déjà passé" que le reste de la fonction plus
+    // bas — sans elle, un prospect dont le séjour est révolu depuis
+    // longtemps restait compté "à relancer" indéfiniment simplement parce
+    // que son statut Kommo était resté sur l'un de ces deux-là (demande de
+    // Mélanie, 2026-12-13).
+    const debutPE = c.date_debut || c.kommo_sejour_debut_estime;
+    const finPE = c.date_fin || c.kommo_sejour_fin_estime;
+    if (debutPE && (finPE || debutPE) < todayStr()) return false;
     return (joursSansReponseProspect(c) ?? 0) >= 2;
   }
 

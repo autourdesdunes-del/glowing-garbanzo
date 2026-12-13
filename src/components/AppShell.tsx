@@ -1462,6 +1462,26 @@ function AppShellInner({
     return true;
   };
 
+  // Suppression groupée (sélection multiple, page Prospects) — une seule
+  // confirmation pour tout le lot plutôt que d'enchaîner les popups de
+  // deleteClient un par un (demande de Mélanie, 2026-12-13).
+  const deleteClients = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const ok = await confirm({
+      title: "Supprimer ces prospects ?",
+      message: `Supprimer définitivement ${ids.length} prospect${ids.length > 1 ? "s" : ""} ? Cette action est irréversible.`,
+      confirmLabel: "Supprimer",
+      danger: true,
+    });
+    if (!ok) return;
+    const idSet = new Set(ids);
+    const next = clients.filter((c) => !idSet.has(c.id));
+    setClients(next);
+    if (selectedId && idSet.has(selectedId)) setSelectedId(next[0] ? next[0].id : null);
+    const { error } = await supabase.from("clients").delete().in("id", ids);
+    if (error) toast("Échec de la suppression d'un ou plusieurs prospects.");
+  };
+
   const updateClientById = async (id: string, patch: Partial<Client>) => {
     const previousStatut = clients.find((c) => c.id === id)?.statut;
     if (patch.statut) {
@@ -3323,6 +3343,9 @@ function AppShellInner({
             groupBy="statut"
             onUpdateStatut={(id, statut) => updateClientById(id, { statut })}
             onOpenClient={(id) => setProspectSummaryId(id)}
+            selectable
+            onDeleteClient={deleteClient}
+            onDeleteClients={deleteClients}
           />
         </div>
       )}

@@ -105,6 +105,10 @@ function ClientCard({
   onOpenClient,
   showIncompleteBadge,
   syncedFromKommo,
+  selectable,
+  selected,
+  onToggleSelect,
+  onDeleteClient,
 }: {
   client: Client;
   draggable: boolean;
@@ -114,6 +118,13 @@ function ClientCard({
   onOpenClient: (id: string) => void;
   showIncompleteBadge: boolean;
   syncedFromKommo?: boolean;
+  // Sélection multiple (page Prospects uniquement, voir `selectable` sur
+  // PipelineView) — undefined partout ailleurs, aucun changement visuel ou
+  // comportemental pour Clients > Pipeline.
+  selectable?: boolean;
+  selected?: boolean;
+  onToggleSelect?: (id: string) => void;
+  onDeleteClient?: (id: string) => void;
 }) {
   const missingInfos = showIncompleteBadge
     ? (c.infos_manquantes || []).filter((s) => s !== "Complet")
@@ -144,13 +155,39 @@ function ClientCard({
       } ${dragging ? "opacity-40" : ""}`}
     >
       <div className="flex items-start justify-between gap-2">
-        <div className="font-medium text-[#171717]">{c.nom || "Sans nom"}</div>
-        {incomplete && (
-          <span
-            title={missingInfos.join(", ")}
-            className="mt-0.5 h-2 w-2 flex-shrink-0 rounded-full bg-red-500"
-          />
-        )}
+        <div className="flex min-w-0 items-start gap-1.5">
+          {selectable && (
+            <input
+              type="checkbox"
+              checked={!!selected}
+              onClick={(e) => e.stopPropagation()}
+              onChange={() => onToggleSelect?.(c.id)}
+              className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 cursor-pointer"
+            />
+          )}
+          <div className="truncate font-medium text-[#171717]">{c.nom || "Sans nom"}</div>
+        </div>
+        <div className="flex flex-shrink-0 items-center gap-1.5">
+          {incomplete && (
+            <span
+              title={missingInfos.join(", ")}
+              className="h-2 w-2 flex-shrink-0 rounded-full bg-red-500"
+            />
+          )}
+          {selectable && onDeleteClient && (
+            <button
+              type="button"
+              title="Supprimer ce prospect"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteClient(c.id);
+              }}
+              className="flex-shrink-0 text-neutral-300 hover:text-red-500"
+            >
+              🗑
+            </button>
+          )}
+        </div>
       </div>
       {c.date_debut && (
         <div className="font-amounts mt-1 text-xs text-neutral-400">{fmtDate(c.date_debut)}</div>
@@ -218,16 +255,114 @@ export default function PipelineView({
   groupBy = "statut",
   onUpdateStatut,
   onOpenClient,
+  selectable = false,
+  onDeleteClient,
+  onDeleteClients,
 }: {
   clients: Client[];
   statuts: readonly string[];
   groupBy?: "statut" | "timing";
   onUpdateStatut: (id: string, statut: string) => void;
   onOpenClient: (id: string) => void;
+  // Sélection multiple + actions groupées — page Prospects uniquement
+  // (demande de Mélanie, 2026-12-13). `undefined`/`false` partout ailleurs
+  // (Clients > Pipeline) : aucun changement de comportement là-bas.
+  selectable?: boolean;
+  onDeleteClient?: (id: string) => void;
+  onDeleteClients?: (ids: string[]) => void;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overStatut, setOverStatut] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  const toggleSelect = (id: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const selectMany = (ids: string[]) =>
+    setSelectedIds((prev) => {
+      const allIn = ids.every((id) => prev.has(id));
+      const next = new Set(prev);
+      ids.forEach((id) => (allIn ? next.delete(id) : next.add(id)));
+      return next;
+    });
+  const clearSelection = () => setSelectedIds(new Set());
+
+  // Barre d'actions groupées, affichée dès qu'une sélection existe (vues
+  // "statut" uniquement, jamais en groupBy="timing") — placée en bas du
+  // conteneur, pas de la fenêtre, pour ne jamais recouvrir la nav globale.
+  const bulkBar = selectable && selectedIds.size > 0 && (
+    <div className="flex flex-shrink-0 items-center gap-2 border-t border-[#666666]/15 bg-white px-4 py-2">
+      <span className="text-xs font-medium text-[#171717]">
+        {selectedIds.size} sélectionné{selectedIds.size > 1 ? "s" : ""}
+      </span>
+      <button
+        type="button"
+        onClick={() => {
+          selectedIds.forEach((id) => onUpdateStatut(id, "Client perdu"));
+          clearSelection();
+        }}
+        className="rounded-md border border-neutral-200 px-2.5 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-50"
+      >
+        Marquer perdu
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          selectedIds.forEach((id) => onUpdateStatut(id, "Client confirmé"));
+          clearSelection();
+        }}
+        className="rounded-md border border-neutral-200 px-2.5 py-1 text-xs font-medium text-[#0F5C56] hover:bg-neutral-50"
+      >
+        ✓ Passer en client confirmé
+      </button>
+      {onDeleteClients && (
+        <button
+          type="button"
+          onClick={() => {
+            onDeleteClients(Array.from(selectedIds));
+            clearSelection();
+          }}
+          className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+        >
+          Supprimer
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={clearSelection}
+        className="ml-auto text-xs text-neutral-400 hover:text-neutral-600"
+      >
+        Annuler la sélection
+      </button>
+    </div>
+  );
+
+  // Lien "Tout sélectionner"/"Tout désélectionner" scopé à un sous-ensemble
+  // de cartes (colonne entière ou sous-groupe par mois) — même logique de
+  // bascule que selectMany ci-dessus. Fonction normale (pas un composant
+  // imbriqué défini pendant le rendu, qui réinitialiserait son état à
+  // chaque rendu) : s'utilise comme `{renderSelectAll(ids)}`.
+  const renderSelectAll = (ids: string[]) => {
+    if (!selectable || ids.length === 0) return null;
+    const allSelected = ids.every((id) => selectedIds.has(id));
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          selectMany(ids);
+        }}
+        className="text-[10px] font-medium text-[#0F5C56] hover:underline"
+      >
+        {allSelected ? "Tout désélectionner" : "Tout sélectionner"}
+      </button>
+    );
+  };
 
   const q = query.trim().toLowerCase();
   const filteredClients = q
@@ -319,7 +454,10 @@ export default function PipelineView({
               style={{ backgroundColor: STATUT_COLORS[statut] }}
             />
             <span className="text-sm font-semibold text-[#171717]">{statut}</span>
-            <span className="ml-auto text-xs text-neutral-400">{items.length}</span>
+            <span className="text-xs text-neutral-400">{items.length}</span>
+            <span className="ml-auto">
+              {renderSelectAll(items.map((c) => c.id))}
+            </span>
           </div>
           <div className="flex gap-3">
             {groups.map((g) => {
@@ -334,7 +472,10 @@ export default function PipelineView({
                     <span className="font-amounts text-[10px] font-semibold uppercase tracking-wide text-[#0F5C56]">
                       {g.label}
                     </span>
-                    <span className="text-[10px] text-neutral-400">{g.items.length}</span>
+                    <span className="flex items-baseline gap-1.5">
+                      <span className="text-[10px] text-neutral-400">{g.items.length}</span>
+                      {renderSelectAll(g.items.map((c) => c.id))}
+                    </span>
                   </div>
                   {g.items.map((c) => (
                     <ClientCard
@@ -347,6 +488,10 @@ export default function PipelineView({
                       onOpenClient={onOpenClient}
                       showIncompleteBadge={false}
                       syncedFromKommo={syncedParKommo(c)}
+                      selectable={selectable}
+                      selected={selectedIds.has(c.id)}
+                      onToggleSelect={toggleSelect}
+                      onDeleteClient={onDeleteClient}
                     />
                   ))}
                 </div>
@@ -357,6 +502,7 @@ export default function PipelineView({
             )}
           </div>
         </div>
+        {bulkBar}
       </div>
     );
   }
@@ -401,14 +547,20 @@ export default function PipelineView({
                 style={{ backgroundColor: STATUT_COLORS[statut] }}
               />
               <span className="text-xs font-semibold text-[#171717]">{statut}</span>
-              <span className="ml-auto text-xs text-neutral-400">{items.length}</span>
+              <span className="text-xs text-neutral-400">{items.length}</span>
+              <span className="ml-auto">
+                {renderSelectAll(items.map((c) => c.id))}
+              </span>
             </div>
 
             <div className="flex flex-1 flex-col gap-2 overflow-y-auto">
               {groups.map((g) => (
                 <div key={g.key} className="flex flex-col gap-2">
-                  <div className="font-amounts px-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-[#0F5C56]">
-                    {g.label}
+                  <div className="flex items-baseline justify-between px-1 pt-1">
+                    <span className="font-amounts text-[10px] font-semibold uppercase tracking-wide text-[#0F5C56]">
+                      {g.label}
+                    </span>
+                    {renderSelectAll(g.items.map((c) => c.id))}
                   </div>
                   {g.items.map((c) => {
                     // Un prospect lié à Kommo a son statut déjà auto-synchronisé
@@ -430,6 +582,10 @@ export default function PipelineView({
                         onOpenClient={onOpenClient}
                         showIncompleteBadge={false}
                         syncedFromKommo={syncedParKommo}
+                        selectable={selectable}
+                        selected={selectedIds.has(c.id)}
+                        onToggleSelect={toggleSelect}
+                        onDeleteClient={onDeleteClient}
                       />
                     );
                   })}
@@ -443,6 +599,7 @@ export default function PipelineView({
         );
       })}
       </div>
+      {bulkBar}
     </div>
   );
 }

@@ -79,6 +79,13 @@ export default function ProspectSummaryModal({
     save({ dernier_contact_date: todayStr(), nb_relances: (client.nb_relances || 0) + 1 });
   };
 
+  // Même effet que marquerRelance sur dernier_contact_date/nb_relances, mais
+  // sans ouvrir Kommo — pour une relance faite ailleurs (téléphone, en
+  // personne...), demande de Mélanie, 2026-12-13.
+  const marquerRelanceSansKommo = () => {
+    save({ dernier_contact_date: todayStr(), nb_relances: (client.nb_relances || 0) + 1 });
+  };
+
   const marquerPerdu = () => {
     save({ statut: "Client perdu" });
     onClose();
@@ -330,6 +337,13 @@ export default function ProspectSummaryModal({
               className="flex-1 rounded-md border border-neutral-200 px-3 py-2 text-sm font-medium text-[#171717] hover:bg-neutral-50"
             >
               Relancer sur Kommo →
+            </button>
+            <button
+              type="button"
+              onClick={marquerRelanceSansKommo}
+              className="flex-1 rounded-md border border-neutral-200 px-3 py-2 text-sm font-medium text-[#171717] hover:bg-neutral-50"
+            >
+              Relancé
             </button>
             <button
               type="button"

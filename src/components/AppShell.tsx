@@ -478,10 +478,11 @@ function AppShellInner({
   // Générateur de programme > Rédaction seule (pas Génération auto, qui
   // propose des activités que personne n'a choisies) — Sylvie l'avait déjà
   // via effectiveIsManager, étendu à Justine et Laura à la demande de
-  // Mélanie (2026-09-19). Volontairement indépendant d'effectiveIsManager :
-  // ce dernier gouverne aussi l'onglet "Manager" (validation d'activités,
-  // etc.), qui ne doit pas s'ouvrir pour Justine/Laura juste pour ça.
-  const REDACTION_SEULE_PRENOMS = ["sylvie", "justine", "laura"];
+  // Mélanie (2026-09-19), puis à Audray (2026-12-14). Volontairement
+  // indépendant d'effectiveIsManager : ce dernier gouverne aussi l'onglet
+  // "Manager" (validation d'activités, etc.), qui ne doit pas s'ouvrir pour
+  // Justine/Laura/Audray juste pour ça.
+  const REDACTION_SEULE_PRENOMS = ["sylvie", "justine", "laura", "audray"];
   const effectiveCanRedactionSeule = REDACTION_SEULE_PRENOMS.includes(
     effectivePrenom.trim().toLowerCase()
   );

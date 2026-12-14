@@ -486,6 +486,14 @@ function AppShellInner({
   const effectiveCanRedactionSeule = REDACTION_SEULE_PRENOMS.includes(
     effectivePrenom.trim().toLowerCase()
   );
+  // Luis (le rappel qui verrouille la navigation après 3 relances/
+  // vérifications de dossier manquées, voir LuisAssistant.tsx) ne dépend
+  // que du rôle — jamais de la personne. Exception pour Audray à la
+  // demande de Mélanie (2026-12-14) : on enlève ce blocage juste pour
+  // elle, sans toucher au reste de l'équipe "equipe".
+  const LUIS_EXCLU_PRENOMS = ["audray"];
+  const effectiveLuisActif =
+    !isDirection && !LUIS_EXCLU_PRENOMS.includes(effectivePrenom.trim().toLowerCase());
   // "Récap du mois" vit sous Direction > Récap du mois pour Mélanie (pas en
   // onglet de premier niveau), mais reste un vrai onglet pour Hossam/Bodé.
   // On distingue via navMasque (vide) plutôt que le prénom : seule Mélanie
@@ -3125,7 +3133,7 @@ function AppShellInner({
           onOpenClients={() => setMode("team")}
         />
       )}
-      {!isDirection && (
+      {effectiveLuisActif && (
         <LuisAssistant
           userId={userId}
           monPrenom={prenom}

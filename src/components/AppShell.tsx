@@ -319,6 +319,13 @@ function AppShellInner({
   const [managerSub, setManagerSub] = useState<ManagerSub>("attente");
   const [clients, setClients] = useState<Client[]>([]);
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
+  // marge_pct vit dans catalogue_activites_marge (migration 0230, RLS
+  // direction-only) depuis que select("*") sur catalogue_activites
+  // l'exposait à toute l'équipe. Map activite_id -> marge_pct, mergée dans
+  // catalogueWithMarges ci-dessous ; reste vide (donc marge_pct=0 partout)
+  // pour un compte non-direction, la policy RLS ne renvoyant alors aucune
+  // ligne.
+  const [catalogueMarges, setCatalogueMarges] = useState<Record<string, number>>({});
   const [packs, setPacks] = useState<Pack[]>([]);
   const [catalogueSubView, setCatalogueSubView] = useState<"activites" | "packs">("activites");
   const [loaded, setLoaded] = useState(false);
@@ -503,6 +510,7 @@ function AppShellInner({
       const [
         { data, error },
         { data: cat, error: catError },
+        { data: catMarges },
         { data: catTarifs },
         { data: transfertTarifsData },
         { data: catOptions },
@@ -520,6 +528,9 @@ function AppShellInner({
           .from("catalogue_activites")
           .select("*")
           .order("ordre", { ascending: true }),
+        // Vide (donc marge_pct=0 partout ailleurs) pour un compte équipe —
+        // la policy RLS "direction select marge" ne renvoie rien.
+        supabase.from("catalogue_activites_marge").select("*"),
         supabase.from("catalogue_tarifs").select("*"),
         supabase.from("transfert_tarifs").select("*").order("ordre", { ascending: true }),
         supabase.from("catalogue_options").select("*"),
@@ -550,6 +561,13 @@ function AppShellInner({
         if (data.length && !selectedId) setSelectedId(data[0].id);
       }
       if (!catError && cat) setCatalogue(cat as CatalogueItem[]);
+      if (catMarges) {
+        const margesMap: Record<string, number> = {};
+        (catMarges as { activite_id: string; marge_pct: number }[]).forEach((m) => {
+          margesMap[m.activite_id] = m.marge_pct;
+        });
+        setCatalogueMarges(margesMap);
+      }
       const groupedCatTarifs: Record<string, CatalogueTarif[]> = {};
       ((catTarifs as CatalogueTarif[]) || []).forEach((t) => {
         groupedCatTarifs[t.catalogue_item_id] = [...(groupedCatTarifs[t.catalogue_item_id] || []), t];
@@ -1120,6 +1138,7 @@ function AppShellInner({
       const [
         { data: freshClients },
         { data: cat },
+        { data: catMarges },
         { data: catTarifs },
         { data: transfertTarifsData },
         { data: catOptions },
@@ -1134,6 +1153,7 @@ function AppShellInner({
       ] = await Promise.all([
         fetchAllRows<Client>(supabase, "clients", "*", "created_at", false),
         supabase.from("catalogue_activites").select("*").order("ordre", { ascending: true }),
+        supabase.from("catalogue_activites_marge").select("*"),
         supabase.from("catalogue_tarifs").select("*"),
         supabase.from("transfert_tarifs").select("*").order("ordre", { ascending: true }),
         supabase.from("catalogue_options").select("*"),
@@ -1171,6 +1191,13 @@ function AppShellInner({
         });
       }
       if (cat) setCatalogue(cat as CatalogueItem[]);
+      if (catMarges) {
+        const margesMap: Record<string, number> = {};
+        (catMarges as { activite_id: string; marge_pct: number }[]).forEach((m) => {
+          margesMap[m.activite_id] = m.marge_pct;
+        });
+        setCatalogueMarges(margesMap);
+      }
       const groupedCatTarifs: Record<string, CatalogueTarif[]> = {};
       ((catTarifs as CatalogueTarif[]) || []).forEach((t) => {
         groupedCatTarifs[t.catalogue_item_id] = [...(groupedCatTarifs[t.catalogue_item_id] || []), t];
@@ -2142,6 +2169,16 @@ function AppShellInner({
   const nextCatalogueOrdre = () =>
     catalogue.length ? Math.max(...catalogue.map((a) => a.ordre ?? 0)) + 1 : 0;
 
+  // Vue fusionnée pour les composants qui affichent/éditent la marge
+  // (CatalogueView, DirectionView) : marge_pct=0 par défaut pour un compte
+  // équipe (catalogueMarges reste vide, la policy RLS ne renvoyant rien),
+  // sinon la valeur réelle pour la Direction — comportement visible
+  // strictement identique à avant la migration 0230.
+  const catalogueWithMarges = useMemo(
+    () => catalogue.map((a) => ({ ...a, marge_pct: catalogueMarges[a.id] ?? 0 })),
+    [catalogue, catalogueMarges]
+  );
+
   const addCatalogueItem = async () => {
     const { data, error } = await supabase
       .from("catalogue_activites")
@@ -2156,8 +2193,11 @@ function AppShellInner({
   };
 
   const duplicateCatalogueItem = async (source: CatalogueItem) => {
+    // marge_pct est désormais dans catalogue_activites_marge (migration
+    // 0230) : jamais une colonne de catalogue_activites, donc exclue ici
+    // pour ne pas faire échouer l'insert ; dupliquée séparément plus bas.
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { id, created_at, updated_at, ordre, ...rest } = source;
+    const { id, created_at, updated_at, ordre, marge_pct, ...rest } = source;
     const { data, error } = await supabase
       .from("catalogue_activites")
       .insert({ ...rest, nom: `${source.nom} (copie)`, valide: false, ordre: nextCatalogueOrdre() })
@@ -2166,6 +2206,14 @@ function AppShellInner({
     if (!error && data) {
       const newItem = data as CatalogueItem;
       setCatalogue((prev) => [...prev, newItem]);
+      if (marge_pct !== undefined) {
+        const { data: margeData } = await supabase
+          .from("catalogue_activites_marge")
+          .insert({ activite_id: newItem.id, marge_pct })
+          .select()
+          .single();
+        if (margeData) setCatalogueMarges((prev) => ({ ...prev, [newItem.id]: marge_pct }));
+      }
       for (const t of catalogueTarifs[source.id] || []) {
         const { data: td } = await supabase
           .from("catalogue_tarifs")
@@ -2261,11 +2309,36 @@ function AppShellInner({
   // reste instantané, seule l'écriture réseau est lissée.
   const catalogueEcrituresEnAttente = useRef<Record<string, Partial<CatalogueItem>>>({});
   const catalogueMinuteries = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  // marge_pct (migration 0230) n'est plus une colonne de catalogue_activites :
+  // un patch qui la contient part en écriture séparée vers
+  // catalogue_activites_marge (upsert sur activite_id), protégée par sa
+  // propre policy RLS direction-only. Même principe de regroupement par
+  // minuterie 600ms que pour les autres champs, pour éviter les écrasements
+  // en cas de frappes rapprochées sur le champ marge.
+  const catalogueMargeEcrituresEnAttente = useRef<Record<string, number>>({});
+  const catalogueMargeMinuteries = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const updateCatalogueItem = (id: string, patch: Partial<CatalogueItem>) => {
-    setCatalogue((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    const { marge_pct, ...rest } = patch;
+    if (marge_pct !== undefined) {
+      setCatalogueMarges((prev) => ({ ...prev, [id]: marge_pct }));
+      catalogueMargeEcrituresEnAttente.current[id] = marge_pct;
+      if (catalogueMargeMinuteries.current[id]) clearTimeout(catalogueMargeMinuteries.current[id]);
+      catalogueMargeMinuteries.current[id] = setTimeout(async () => {
+        const valeur = catalogueMargeEcrituresEnAttente.current[id];
+        delete catalogueMargeEcrituresEnAttente.current[id];
+        delete catalogueMargeMinuteries.current[id];
+        if (valeur === undefined) return;
+        const { error } = await supabase
+          .from("catalogue_activites_marge")
+          .upsert({ activite_id: id, marge_pct: valeur }, { onConflict: "activite_id" });
+        if (error) toast("Échec de l'enregistrement.");
+      }, 600);
+    }
+    if (Object.keys(rest).length === 0) return;
+    setCatalogue((prev) => prev.map((a) => (a.id === id ? { ...a, ...rest } : a)));
     catalogueEcrituresEnAttente.current[id] = {
       ...(catalogueEcrituresEnAttente.current[id] || {}),
-      ...patch,
+      ...rest,
     };
     if (catalogueMinuteries.current[id]) clearTimeout(catalogueMinuteries.current[id]);
     catalogueMinuteries.current[id] = setTimeout(async () => {
@@ -3583,7 +3656,7 @@ function AppShellInner({
             <PacksAdminView packs={packs} catalogue={catalogue} onAdd={addPack} onUpdate={updatePack} onDelete={deletePack} />
           ) : (
           <CatalogueView
-            items={catalogue}
+            items={catalogueWithMarges}
             onAdd={addCatalogueItem}
             onUpdate={updateCatalogueItem}
             onReorder={reorderCatalogueItem}
@@ -3859,7 +3932,7 @@ function AppShellInner({
               reservations={allReservations}
               resaOptions={allResaOptions}
               resaTarifs={allResaTarifs}
-              catalogue={catalogue}
+              catalogue={catalogueWithMarges}
               onUpdateCatalogueItem={updateCatalogueItem}
               coutsMap={allCoutsMap}
               onUpdateCoutReel={updateCoutReelDepuisDirection}

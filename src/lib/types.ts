@@ -106,7 +106,12 @@ export type CatalogueItem = {
   // supplément — voir migration 0129 et la Formation ADD "Nos produits".
   supplement_solo_actif: boolean;
   supplement_solo_prix: number;
-  marge_pct: number;
+  // Déplacée dans catalogue_activites_marge (migration 0230) : la colonne
+  // n'existe plus sur catalogue_activites en base, donc jamais présente
+  // dans un SELECT * fait par un compte équipe. Optionnelle ici car elle
+  // n'est fournie (mergée côté AppShell) que pour la Direction — ailleurs
+  // (générateur de programme, etc.) elle est simplement absente.
+  marge_pct?: number;
   specificites: string;
   // Note client affichée sur la vitrine publique (ex. "Minimum 2 personnes
   // requises") — à ne jamais confondre avec `specificites` ci-dessus, qui

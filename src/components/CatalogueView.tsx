@@ -1888,7 +1888,7 @@ export default function CatalogueView({
                       >
                         {flyerItem?.id === a.id ? "Génération…" : "⬇ Flyer"}
                       </button>
-                      {canSeeMargins && a.marge_pct > 0 && (
+                      {canSeeMargins && (a.marge_pct ?? 0) > 0 && (
                         <span className="rounded-full bg-[#0070f3]/10 px-2.5 py-1 text-[11px] font-medium text-[#0070f3]">
                           Marge cible {a.marge_pct}%
                         </span>

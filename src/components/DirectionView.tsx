@@ -300,9 +300,7 @@ const COMPTA_BILANS_MENSUELS: Record<number, Partial<Record<number, BilanMensuel
     // compléter dès qu'il est disponible.
     9: { ventes: 486, moyenneParJour: 16.2, caTotal: 80332.51 },
     10: { ventes: 724, moyenneParJour: 23.35, caTotal: 182910.31, benefices: 49483.8, margePct: 27.05 },
-    // Ventes/CA pas encore connus pour novembre (demande de Mélanie,
-    // 2026-12-15) — seul le bénéfice a été communiqué pour l'instant.
-    11: { benefices: 17846 },
+    11: { ventes: 350, moyenneParJour: 11.67, caTotal: 73115, benefices: 17846, margePct: 24.41 },
   },
 };
 

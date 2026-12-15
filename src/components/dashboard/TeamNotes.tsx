@@ -28,9 +28,17 @@ type TeamNote = {
   traite_par_nom: string | null;
 };
 
+// timeZone explicite : sans lui, cette heure s'affichait selon le fuseau de
+// l'appareil de qui regarde — toute l'équipe doit voir la même heure
+// égyptienne, quel que soit l'endroit où elle se trouve (demande de
+// Mélanie, 2026-12-15).
 function fmtDateHeure(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) + " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return (
+    d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", timeZone: "Africa/Cairo" }) +
+    " à " +
+    d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" })
+  );
 }
 
 // Mur de notes libres pour l'équipe (Tableau de bord > File d'attente

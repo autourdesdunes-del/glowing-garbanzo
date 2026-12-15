@@ -31,9 +31,20 @@ export function fmtMonthLabel(ym: string) {
   const label = d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+// timeZone explicite : sans lui, cette heure s'affichait selon le fuseau de
+// l'appareil de qui regarde (ex. Mélanie en France voit une heure, Audray en
+// Égypte en voit une autre pour le même horodatage) — toute l'équipe doit
+// voir la même heure égyptienne, quel que soit l'endroit où elle se trouve
+// (demande de Mélanie, 2026-12-15).
 export function fmtDateTime(iso: string) {
   const d = new Date(iso);
-  return d.toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Cairo",
+  });
 }
 export function firstNameOf(nom: string) {
   return nom.trim().split(/\s+/)[0] || "";

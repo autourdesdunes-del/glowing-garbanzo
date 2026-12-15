@@ -6,6 +6,10 @@ export function fmtDate(dateStr: string | null) {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
+// timeZone explicite : sans lui, cette heure s'affichait selon le fuseau de
+// l'appareil de qui regarde — toute l'équipe doit voir la même heure
+// égyptienne, quel que soit l'endroit où elle se trouve (demande de
+// Mélanie, 2026-12-15).
 export function fmtDateTime(iso: string) {
   const d = new Date(iso);
   return d.toLocaleString("fr-FR", {
@@ -13,6 +17,7 @@ export function fmtDateTime(iso: string) {
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
+    timeZone: "Africa/Cairo",
   });
 }
 

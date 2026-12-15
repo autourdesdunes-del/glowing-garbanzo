@@ -6,12 +6,16 @@ function euros(n: number) {
   return (Number(n) || 0).toLocaleString("fr-FR");
 }
 
+// timeZone explicite : sans lui, cette heure s'affichait selon le fuseau de
+// l'appareil de qui regarde — toute l'équipe doit voir la même heure
+// égyptienne, quel que soit l'endroit où elle se trouve (demande de
+// Mélanie, 2026-12-15).
 function fmtDateHeure(iso: string) {
   const d = new Date(iso);
   return (
-    d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) +
+    d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Africa/Cairo" }) +
     " à " +
-    d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+    d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Africa/Cairo" })
   );
 }
 

@@ -70,6 +70,21 @@ export function hotelPourDate(clientHotels: ClientHotel[], dateStr: string | nul
   return [...matches].sort((a, b) => (b.date_arrivee || "").localeCompare(a.date_arrivee || ""))[0];
 }
 
+// Hôtel où dort le client LE JOUR DU RDV paiement. Un séjour qui passe par
+// plusieurs hôtels (client_hotels) laisse client.hotel vide : le rendez-vous
+// affichait alors « — » alors que l'étape du jour est connue (vécu sur
+// Sabrina GHERSALLAH FRANCOIS, RDV du 18/12 à l'Aqua Fun Appartement —
+// relevé par Mélanie le 2026-12-16). Repli sur l'hôtel unique quand il n'y
+// a pas de circuit enregistré.
+export function hotelDuRdv(
+  clientHotels: ClientHotel[],
+  client: { hotel: string; solde_date: string | null }
+): string {
+  const etape = hotelPourDate(clientHotels, client.solde_date);
+  if (etape?.nom) return etape.nom;
+  return client.hotel || "";
+}
+
 // Bloc équipe Égypte de la fiche client : un séjour multi-hôtels affiche
 // une ligne par étape (ville, nom, dates) plutôt qu'un seul "Hotel : X" qui
 // resterait vide (le champ hotel du client n'est jamais rempli quand le

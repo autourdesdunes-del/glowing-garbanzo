@@ -1,7 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Client, PaiementEtape, Reservation, ReservationOption, ReservationTarif } from "@/lib/types";
+import {
+  Client,
+  ClientHotel,
+  PaiementEtape,
+  Reservation,
+  ReservationOption,
+  ReservationTarif,
+} from "@/lib/types";
+import { hotelDuRdv } from "@/lib/hotelHelp";
 import { ASSIGNE_A_OPTIONS } from "@/lib/constants";
 import { todayStr } from "@/lib/dates";
 import { getEurToEgpRate } from "@/lib/exchangeRate";
@@ -175,6 +183,7 @@ export function PaiementResteFlow({
   resaTarifs,
   paiementsEtapes,
   montantACouvrir,
+  clientHotels = [],
   totalSejour,
   montantActiviteAttenduPrevu,
   montantActiviteAttenduReel,
@@ -195,6 +204,9 @@ export function PaiementResteFlow({
   resaTarifs: Record<string, ReservationTarif[]>;
   paiementsEtapes: PaiementEtape[];
   montantACouvrir: number;
+  // Étapes du circuit multi-hôtels : le RDV affiche l'hôtel du jour, pas
+  // un client.hotel resté vide quand le séjour passe par plusieurs hôtels.
+  clientHotels?: ClientHotel[];
   // Total du séjour au moment où le solde est marqué payé — figé dans
   // client.solde_montant pour que paiementProgress puisse ensuite détecter
   // qu'une activité ajoutée après coup a fait grossir le total (voir
@@ -647,7 +659,7 @@ export function PaiementResteFlow({
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   <span className="rounded-full bg-[#fafafa] px-2 py-0.5 text-xs text-[#171717]">
-                    ⌂ {client.hotel || "—"}
+                    ⌂ {hotelDuRdv(clientHotels, client) || "—"}
                   </span>
                   <span className="rounded-full bg-[#C9973E]/20 px-2 py-0.5 text-xs text-[#666666]">
                     👤 {client.solde_assigne_a}

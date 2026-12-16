@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { BADGE_TERMINAL_CB, estPaiementCb, libelleModeRdvCourt } from "@/lib/paiementRdv";
+import { hotelDuRdv } from "@/lib/hotelHelp";
 import {
   CatalogueItem,
   Client,
@@ -1075,6 +1076,7 @@ export default function DashboardView({
             <RdvPaiementModal
               c={c}
               montant={soldeRestantFor(c)}
+              clientHotels={clientHotels?.[c.id] || []}
               copiedKey={copiedKey}
               onCopy={copyText}
               onOpenClient={onOpenClient}
@@ -1088,7 +1090,9 @@ export default function DashboardView({
           rows={rdvToday.map((c) => ({
             key: c.id,
             name: c.nom || "Sans nom",
-            reason: `${c.solde_rdv_heure || "heure ?"} — ${c.hotel || "Hôtel ?"} — ${
+            reason: `${c.solde_rdv_heure || "heure ?"} — ${
+              hotelDuRdv(clientHotels?.[c.id] || [], c) || "Hôtel ?"
+            } — ${
               libelleModeRdvCourt(c.solde_mode) || "moyen de paiement ?"
             }${estPaiementCb(c.solde_mode) ? ` — ${BADGE_TERMINAL_CB}` : ""}`,
             actionLabel: "Voir le RDV",

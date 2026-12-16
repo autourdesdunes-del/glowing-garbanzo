@@ -3754,6 +3754,7 @@ function AppShellInner({
           ) : (
             <SuivisView
               sub={suivisSub}
+              clientHotels={allClientHotels}
               clients={clients}
               reservations={allReservations}
               resaOptions={allResaOptions}

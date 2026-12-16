@@ -50,7 +50,13 @@ import {
   STATUT_PAIEMENT_OPTIONS,
 } from "@/lib/resa";
 import { infosManquantesAuto } from "@/lib/infosManquantes";
-import { matchHotel, hotelDisplayForEgypt, hotelsEgyptLines } from "@/lib/hotelHelp";
+import { matchHotel, hotelDisplayForEgypt, hotelsEgyptLines, hotelDuRdv } from "@/lib/hotelHelp";
+import {
+  BADGE_TERMINAL_CB,
+  estPaiementCb,
+  libelleModeRdvCourt,
+  montantAEncaisser,
+} from "@/lib/paiementRdv";
 import { nomClientPourEgypte } from "@/lib/egyptBlock";
 import { getEurToEgpRate } from "@/lib/exchangeRate";
 import { todayStr, localDateStr, anneeDatePlausible } from "@/lib/dates";
@@ -148,6 +154,7 @@ export function ContactStep({
   onAddHotelRef,
   onJumpToPaiements,
   onClientHotelsChange,
+  soldeRestant = 0,
 }: StepProps & {
   onNeedsField: (message: string, focusId: string) => void;
   reservations: Reservation[];
@@ -157,6 +164,10 @@ export function ContactStep({
   // là-haut avant un rechargement complet de la page.
   onClientHotelsChange?: (hotels: ClientHotel[]) => void;
   totalSejour?: number;
+  // Reste à régler du séjour — sert à afficher, sur la ligne « RDV
+  // paiement » de la fiche, le montant réellement attendu le jour du
+  // rendez-vous (frais carte compris quand c'est une carte).
+  soldeRestant?: number;
   // false pendant que ClientDetail charge encore reservations/hotelsRef —
   // le total et le statut hôtel affichent alors un squelette plutôt que
   // "0 €"/"non répertorié" (montants réels pas encore arrivés, pas
@@ -787,9 +798,25 @@ export function ContactStep({
             onClick={onJumpToPaiements}
             className="text-left text-sm text-[#171717] hover:underline"
           >
-            {[client.solde_date ? fmtDateDMY(client.solde_date) : null, client.solde_rdv_heure, client.solde_rdv_lieu]
+            {[
+              client.solde_date ? fmtDateDMY(client.solde_date) : null,
+              client.solde_rdv_heure,
+              // L'hôtel du jour du RDV, pas un client.hotel vide quand le
+              // séjour passe par plusieurs hôtels.
+              hotelDuRdv(clientHotels, client) || null,
+              client.solde_rdv_lieu,
+              libelleModeRdvCourt(client.solde_mode) || null,
+              soldeRestant > 0
+                ? `${euros(montantAEncaisser(soldeRestant, client.solde_mode))} €`
+                : null,
+            ]
               .filter(Boolean)
               .join(" — ")}
+            {estPaiementCb(client.solde_mode) && soldeRestant > 0 && (
+              <span className="ml-1.5 rounded-full bg-amber-400 px-1.5 py-0.5 text-[11px] font-bold text-[#171717]">
+                {BADGE_TERMINAL_CB}
+              </span>
+            )}
           </button>
         </PropertyRow>
       )}
@@ -1270,6 +1297,7 @@ export function PaiementsStep({
   client,
   onChange,
   reservations,
+  clientHotels = [],
   resaOptions,
   resaTarifs,
   onUpdateReservation,
@@ -1286,6 +1314,9 @@ export function PaiementsStep({
   onSupprimerPaiementPrevu = () => {},
 }: StepProps & {
   reservations: Reservation[];
+  // Étapes du circuit multi-hôtels, pour afficher sur le RDV paiement
+  // l'hôtel du jour plutôt qu'un client.hotel vide.
+  clientHotels?: ClientHotel[];
   resaOptions: Record<string, ReservationOption[]>;
   resaTarifs: Record<string, ReservationTarif[]>;
   onUpdateReservation: (id: string, patch: Partial<Reservation>) => void;
@@ -2220,6 +2251,7 @@ export function PaiementsStep({
             resaTarifs={resaTarifs}
             paiementsEtapes={paiementsEtapes}
             montantACouvrir={totalSejour}
+            clientHotels={clientHotels}
             totalSejour={totalSejour}
             confirm={confirm}
             toast={toast}
@@ -2330,6 +2362,7 @@ export function PaiementsStep({
                   resaTarifs={resaTarifs}
                   paiementsEtapes={paiementsEtapes}
                   montantACouvrir={resteApresAcompte}
+                  clientHotels={clientHotels}
                   totalSejour={totalSejour}
                   montantActiviteAttenduPrevu={montantActiviteAttenduPrevu}
                   montantActiviteAttenduReel={montantActiviteAttenduReel}

@@ -2187,6 +2187,7 @@ export default function ClientDetail({
           }
           onJumpToPaiements={jumpToPaiements}
           onClientHotelsChange={setClientHotels}
+          soldeRestant={soldeRestantHeader}
         />
       </div>
 
@@ -2328,6 +2329,7 @@ export default function ClientDetail({
               client={client}
               onChange={onChange}
               reservations={reservations}
+              clientHotels={clientHotels}
               resaOptions={resaOptions}
               resaTarifs={resaTarifs}
               onUpdateReservation={updateReservation}

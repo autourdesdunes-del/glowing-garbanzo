@@ -4,12 +4,14 @@ import { useState } from "react";
 import {
   CatalogueItem,
   Client,
+  ClientHotel,
   PaypalPaiement,
   Remboursement,
   Reservation,
 } from "@/lib/types";
 import { todayStr } from "@/lib/dates";
 import { deaccent } from "@/lib/deaccent";
+import { hotelDuRdv } from "@/lib/hotelHelp";
 import {
   BADGE_TERMINAL_CB,
   estPaiementCb,
@@ -233,6 +235,7 @@ export function AttenteRow({
 export function RdvPaiementModal({
   c,
   montant,
+  clientHotels = [],
   copiedKey,
   onCopy,
   onOpenClient,
@@ -240,6 +243,9 @@ export function RdvPaiementModal({
 }: {
   c: Client;
   montant: number;
+  // Étapes du circuit multi-hôtels : le rendez-vous affiche l'hôtel du
+  // jour, pas un c.hotel vide quand le séjour en compte plusieurs.
+  clientHotels?: ClientHotel[];
   copiedKey: string | null;
   onCopy: (key: string, text: string) => void;
   onOpenClient: (id: string) => void;
@@ -255,11 +261,12 @@ export function RdvPaiementModal({
   // Carte bancaire : c'est le montant du terminal (frais compris) qu'on
   // annonce, sinon le client et l'équipe n'ont pas le même chiffre.
   const aEncaisser = montantAEncaisser(montant, c.solde_mode);
+  const hotelRdv = hotelDuRdv(clientHotels, c);
   const detailCb = estPaiementCb(c.solde_mode)
     ? ` (${euros(montant)} € + ${euros(fraisCb(montant))} € de frais carte)`
     : "";
-  const clientMsg = `Bonjour ${c.nom || ""}, petit rappel pour ${quandLabel} : rendez-vous à ${c.solde_rdv_heure || "l'heure convenue"} devant l'hôtel ${c.hotel || "—"} (à l'extérieur) pour le règlement du solde de ${euros(aEncaisser)} €${detailCb}. À tout à l'heure !`;
-  const teamMsg = `Payment appointment${enRetard ? " (overdue)" : ""} — ${c.nom || "No name"} — Hotel ${c.hotel || "—"} — ${c.solde_rdv_heure || "time ?"} — ${libelleModeRdvCourt(c.solde_mode) || "?"} — Amount to collect: ${euros(aEncaisser)} €${estPaiementCb(c.solde_mode) ? " — BRING THE CARD TERMINAL" : ""}`;
+  const clientMsg = `Bonjour ${c.nom || ""}, petit rappel pour ${quandLabel} : rendez-vous à ${c.solde_rdv_heure || "l'heure convenue"} devant l'hôtel ${hotelRdv || "—"} (à l'extérieur) pour le règlement du solde de ${euros(aEncaisser)} €${detailCb}. À tout à l'heure !`;
+  const teamMsg = `Payment appointment${enRetard ? " (overdue)" : ""} — ${c.nom || "No name"} — Hotel ${hotelRdv || "—"} — ${c.solde_rdv_heure || "time ?"} — ${libelleModeRdvCourt(c.solde_mode) || "?"} — Amount to collect: ${euros(aEncaisser)} €${estPaiementCb(c.solde_mode) ? " — BRING THE CARD TERMINAL" : ""}`;
 
   return (
     <div
@@ -288,7 +295,7 @@ export function RdvPaiementModal({
           <div>
             {fmtDate(c.solde_date)} {c.solde_rdv_heure && `— ${c.solde_rdv_heure}`}
           </div>
-          <div>Hôtel : {c.hotel || "—"}</div>
+          <div>Hôtel : {hotelRdv || "—"}</div>
           {c.solde_rdv_lieu && <div>Note : {c.solde_rdv_lieu}</div>}
           <div>👤 Assigné à : {c.solde_assigne_a || "Non assigné"}</div>
           <div>Moyen de paiement : {libelleModeRdv(c.solde_mode) || "—"}</div>

@@ -12,6 +12,15 @@ import {
   StatutPaiementKey,
 } from "@/lib/resa";
 import { euros, fmtDateDMY } from "@/lib/contactStepFormat";
+import {
+  RDV_MODES,
+  RDV_MODE_LABELS,
+  BADGE_TERMINAL_CB,
+  estPaiementCb,
+  fraisCb,
+  libelleModeRdv,
+  montantAEncaisser,
+} from "@/lib/paiementRdv";
 import { Field } from "@/components/Field";
 import MontantEgpField from "@/components/MontantEgpField";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -139,7 +148,10 @@ export const INTEGRAL_MODES = [
   { key: "cb", label: "Paiement par CB", className: "border-orange-300 bg-orange-50 text-orange-700" },
 ] as const;
 
-export const RDV_MODES = ["Carte bleue", "Espèces EUR", "Espèces EGP"] as const;
+// Réexporté pour ne pas casser les imports existants — la liste, les
+// libellés et le calcul des frais carte vivent dans lib/paiementRdv.ts,
+// partagé avec Suivis, le Planning et le tableau de bord.
+export { RDV_MODES } from "@/lib/paiementRdv";
 
 const INTEGRAL_MODE_SOLDE_MODE: Record<string, string> = {
   activite_eur: "Espèces EUR",
@@ -268,9 +280,13 @@ export function PaiementResteFlow({
     // dans Suivis > RDV paiements).
     const ok = await confirm({
       title: "Confirmer ce rendez-vous de paiement",
-      message: `${euros(montantACouvrir)} € à régler le ${fmtDateDMY(client.solde_date)} à ${
-        client.solde_rdv_heure
-      }, avec ${client.solde_assigne_a}. Ce montant est-il correct ?`,
+      message: `${euros(montantAEncaisser(montantACouvrir, client.solde_mode))} € à régler le ${fmtDateDMY(
+        client.solde_date
+      )} à ${client.solde_rdv_heure}, avec ${client.solde_assigne_a}${
+        estPaiementCb(client.solde_mode)
+          ? ` (${euros(montantACouvrir)} € + ${euros(fraisCb(montantACouvrir))} € de frais carte)`
+          : ""
+      }. Ce montant est-il correct ?`,
       confirmLabel: "Oui, planifier ce RDV",
       cancelLabel: "Non, vérifier",
     });
@@ -321,6 +337,13 @@ export function PaiementResteFlow({
         // a déjà été réglé ici (même bug que marquerEncaisse, voir
         // paiementProgress dans resa.ts).
         solde_montant_recu: montantACouvrir,
+        // Les frais carte sont encaissés en plus du solde, jamais
+        // mélangés au prix des activités : ils partent dans leur propre
+        // colonne et ressortent en ligne séparée du résumé des
+        // paiements. Remis à 0 si le RDV n'est finalement pas réglé par
+        // carte, pour ne pas laisser traîner des frais d'un choix
+        // précédent.
+        solde_frais_cb: estPaiementCb(client.solde_mode) ? fraisCb(montantACouvrir) : 0,
       },
     });
   };
@@ -373,6 +396,9 @@ export function PaiementResteFlow({
     solde_activite_id: null,
     solde_mode: "Espèces EUR",
     solde_montant: 0,
+    // Un RDV supprimé ne laisse pas derrière lui les frais carte du RDV
+    // précédent.
+    solde_frais_cb: 0,
     paiement_integral_mode: "",
   };
 
@@ -567,14 +593,16 @@ export function PaiementResteFlow({
                     className="input"
                   />
                 </Field>
-                <Field label="Mode de paiement">
+                <Field label="Moyen de paiement">
                   <select
                     value={RDV_MODES.includes(client.solde_mode as (typeof RDV_MODES)[number]) ? client.solde_mode : RDV_MODES[0]}
                     onChange={(e) => onChange({ solde_mode: e.target.value })}
                     className="input"
                   >
                     {RDV_MODES.map((m) => (
-                      <option key={m}>{m}</option>
+                      <option key={m} value={m}>
+                        {RDV_MODE_LABELS[m]}
+                      </option>
                     ))}
                   </select>
                 </Field>
@@ -625,12 +653,26 @@ export function PaiementResteFlow({
                     👤 {client.solde_assigne_a}
                   </span>
                   <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
-                    {client.solde_mode}
+                    {libelleModeRdv(client.solde_mode) || "—"}
                   </span>
                   <span className="rounded-full bg-[#171717] px-2 py-0.5 text-xs font-semibold text-white">
-                    {euros(montantACouvrir)} € à régler
+                    {euros(montantAEncaisser(montantACouvrir, client.solde_mode))} € à régler
                   </span>
+                  {/* Le terminal se prend en partant : le rappel doit se
+                      voir sur le RDV lui-même, pas seulement dans le
+                      moyen de paiement (Mélanie, 2026-12-16). */}
+                  {estPaiementCb(client.solde_mode) && (
+                    <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-[#171717]">
+                      {BADGE_TERMINAL_CB}
+                    </span>
+                  )}
                 </div>
+                {estPaiementCb(client.solde_mode) && montantACouvrir > 0 && (
+                  <p className="mt-1.5 text-xs text-neutral-600">
+                    {euros(montantACouvrir)} € de solde + {euros(fraisCb(montantACouvrir))} € de
+                    frais carte (3 %)
+                  </p>
+                )}
                 <EcartAcompteLine
                   reel={montantAttenduReel}
                   prevu={montantAttenduPrevu}
@@ -641,7 +683,14 @@ export function PaiementResteFlow({
                 <EncaisseButton
                   paye={client.solde_paye}
                   onMarquer={finaliserRdv}
-                  onAnnuler={() => onChange({ solde_paye: false, solde_rdv_finalise: false, solde_mode: "" })}
+                  onAnnuler={() =>
+                    onChange({
+                      solde_paye: false,
+                      solde_rdv_finalise: false,
+                      solde_mode: "",
+                      solde_frais_cb: 0,
+                    })
+                  }
                   onDifferent={() =>
                     onEncaissementDifferent({ montant: montantACouvrir, mode: client.solde_mode || RDV_MODES[0] })
                   }

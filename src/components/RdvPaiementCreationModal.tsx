@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ASSIGNE_A_OPTIONS } from "@/lib/constants";
-import { RDV_MODES } from "@/components/clientSteps/PaiementResteFlow";
+import { RDV_MODES, RDV_MODE_LABELS } from "@/lib/paiementRdv";
 import { todayStr } from "@/lib/dates";
 import { Field } from "@/components/Field";
 
@@ -82,11 +82,11 @@ export default function RdvPaiementCreationModal({
               />
             </Field>
           )}
-          <Field label="Mode de règlement prévu">
+          <Field label="Moyen de paiement">
             <select value={mode} onChange={(e) => setMode(e.target.value)} className="input w-full">
               {RDV_MODES.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {RDV_MODE_LABELS[m]}
                 </option>
               ))}
             </select>

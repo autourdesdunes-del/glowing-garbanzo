@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { BADGE_TERMINAL_CB, estPaiementCb, libelleModeRdvCourt } from "@/lib/paiementRdv";
 import {
   CatalogueItem,
   Client,
@@ -1087,7 +1088,9 @@ export default function DashboardView({
           rows={rdvToday.map((c) => ({
             key: c.id,
             name: c.nom || "Sans nom",
-            reason: `${c.solde_rdv_heure || "heure ?"} — ${c.hotel || "Hôtel ?"}`,
+            reason: `${c.solde_rdv_heure || "heure ?"} — ${c.hotel || "Hôtel ?"} — ${
+              libelleModeRdvCourt(c.solde_mode) || "moyen de paiement ?"
+            }${estPaiementCb(c.solde_mode) ? ` — ${BADGE_TERMINAL_CB}` : ""}`,
             actionLabel: "Voir le RDV",
             onAction: () => {
               setRdvListModalOpen(false);

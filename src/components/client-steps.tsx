@@ -1678,6 +1678,11 @@ export function PaiementsStep({
     // Qui a effectué le règlement (RDV paiement uniquement pour l'instant —
     // solde_assigne_a) — affiché dans le résumé pour tracer qui a encaissé.
     assigneA?: string;
+    // Ligne qui n'est pas un règlement d'activité (frais bancaires
+    // refacturés) : jamais comptée dans le total payé ni dans le CA, et
+    // pas supprimable séparément — elle suit le solde auquel elle est
+    // attachée.
+    horsCa?: boolean;
   };
   const paiementsChronologiques: PaiementLigne[] = [];
   if (client.acompte_paye) {
@@ -1761,6 +1766,22 @@ export function PaiementsStep({
         (client.solde_entre_proches_oublie ? " — oubli « Entre proches »" : ""),
       mode: client.solde_mode,
       assigneA: estRdvFinalise ? client.solde_assigne_a : undefined,
+    });
+  }
+  // Frais de carte bancaire refacturés au client : leur propre ligne, pour
+  // qu'on voie ce qui a été encaissé en plus sans jamais le mélanger au
+  // prix des activités (sinon le CA et la marge seraient faux — demande
+  // de Mélanie, 2026-12-16).
+  if (Number(client.solde_frais_cb) > 0) {
+    paiementsChronologiques.push({
+      id: "frais-cb",
+      label: "Frais carte bancaire (3 %)",
+      montant: Number(client.solde_frais_cb) || 0,
+      when: client.solde_date ? fmtDateDMY(client.solde_date) : "—",
+      // Même date que le solde : le tri garde les deux lignes côte à côte.
+      sortKey: client.solde_date || "",
+      note: "Encaissés en plus du solde, au terminal — hors chiffre d'affaires des activités",
+      horsCa: true,
     });
   }
   paiementsChronologiques.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
@@ -1977,6 +1998,9 @@ export function PaiementsStep({
         solde_encaisse_ts: null,
         solde_montant_recu: 0,
         solde_entre_proches_oublie: false,
+        // Les frais carte n'existent que parce que ce solde a été réglé
+        // au terminal : annuler l'un efface l'autre.
+        solde_frais_cb: 0,
       });
       toast("Solde annulé — il redevient à encaisser.");
     }
@@ -2549,7 +2573,12 @@ export function PaiementsStep({
               const paypalMatch = matchPaypalPaiement(ligne);
               const detailOuvert = paypalMatch && paypalDetailOuvert === ligne.id;
               return (
-                <div key={ligne.id} className="rounded-md bg-[#fafafa] px-2.5 py-1.5 text-sm">
+                <div
+                  key={ligne.id}
+                  className={`rounded-md px-2.5 py-1.5 text-sm ${
+                    ligne.horsCa ? "border border-dashed border-amber-300 bg-amber-50" : "bg-[#fafafa]"
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#171717]">
                       {ligne.label}
@@ -2565,6 +2594,7 @@ export function PaiementsStep({
                         {ligne.when}
                         {paypalMatch && <span>à {formatHeurePaypal(paypalMatch.paypal_recu_le)}</span>}
                         <button
+                          hidden={ligne.horsCa}
                           onClick={() => supprimerLignePaiement(ligne)}
                           title={
                             ligne.etapeId

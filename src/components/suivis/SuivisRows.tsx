@@ -11,6 +11,14 @@ import {
 import { todayStr } from "@/lib/dates";
 import { deaccent } from "@/lib/deaccent";
 import {
+  BADGE_TERMINAL_CB,
+  estPaiementCb,
+  fraisCb,
+  libelleModeRdv,
+  libelleModeRdvCourt,
+  montantAEncaisser,
+} from "@/lib/paiementRdv";
+import {
   agesLabel,
   billetEtapeShortLabel,
   billetRequisEffectif,
@@ -244,8 +252,14 @@ export function RdvPaiementModal({
   const quandLabel = enRetard
     ? `le ${fmtDate(c.solde_date)} (non encore réglé)`
     : "aujourd'hui";
-  const clientMsg = `Bonjour ${c.nom || ""}, petit rappel pour ${quandLabel} : rendez-vous à ${c.solde_rdv_heure || "l'heure convenue"} devant l'hôtel ${c.hotel || "—"} (à l'extérieur) pour le règlement du solde de ${euros(montant)} €. À tout à l'heure !`;
-  const teamMsg = `Payment appointment${enRetard ? " (overdue)" : ""} — ${c.nom || "No name"} — Hotel ${c.hotel || "—"} — ${c.solde_rdv_heure || "time ?"} — Amount to collect: ${euros(montant)} €`;
+  // Carte bancaire : c'est le montant du terminal (frais compris) qu'on
+  // annonce, sinon le client et l'équipe n'ont pas le même chiffre.
+  const aEncaisser = montantAEncaisser(montant, c.solde_mode);
+  const detailCb = estPaiementCb(c.solde_mode)
+    ? ` (${euros(montant)} € + ${euros(fraisCb(montant))} € de frais carte)`
+    : "";
+  const clientMsg = `Bonjour ${c.nom || ""}, petit rappel pour ${quandLabel} : rendez-vous à ${c.solde_rdv_heure || "l'heure convenue"} devant l'hôtel ${c.hotel || "—"} (à l'extérieur) pour le règlement du solde de ${euros(aEncaisser)} €${detailCb}. À tout à l'heure !`;
+  const teamMsg = `Payment appointment${enRetard ? " (overdue)" : ""} — ${c.nom || "No name"} — Hotel ${c.hotel || "—"} — ${c.solde_rdv_heure || "time ?"} — ${libelleModeRdvCourt(c.solde_mode) || "?"} — Amount to collect: ${euros(aEncaisser)} €${estPaiementCb(c.solde_mode) ? " — BRING THE CARD TERMINAL" : ""}`;
 
   return (
     <div
@@ -277,7 +291,21 @@ export function RdvPaiementModal({
           <div>Hôtel : {c.hotel || "—"}</div>
           {c.solde_rdv_lieu && <div>Note : {c.solde_rdv_lieu}</div>}
           <div>👤 Assigné à : {c.solde_assigne_a || "Non assigné"}</div>
-          <div className="font-medium text-[#171717]">Montant : {euros(montant)} €</div>
+          <div>Moyen de paiement : {libelleModeRdv(c.solde_mode) || "—"}</div>
+          <div className="font-medium text-[#171717]">
+            Montant : {euros(aEncaisser)} €
+            {estPaiementCb(c.solde_mode) && (
+              <span className="font-normal text-[#666666]">
+                {" "}
+                ({euros(montant)} € + {euros(fraisCb(montant))} € de frais carte)
+              </span>
+            )}
+          </div>
+          {estPaiementCb(c.solde_mode) && (
+            <div className="inline-block rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-[#171717]">
+              {BADGE_TERMINAL_CB}
+            </div>
+          )}
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           <button

@@ -748,6 +748,12 @@ export type Client = {
   paiement_integral_mode: string;
   solde_rdv_valide: boolean;
   solde_rdv_finalise: boolean;
+  // Frais de carte bancaire (3 %) encaissés en plus du solde quand le RDV
+  // paiement est réglé au terminal de l'agence (migration 0231). Jamais
+  // ajoutés au prix d'une activité : ils sortent en ligne séparée du
+  // résumé des paiements pour que le CA des activités reste juste.
+  // 0 = espèces, ou RDV enregistré avant cette colonne.
+  solde_frais_cb: number;
   // Règlement "de reprise" : activité ajoutée après que le solde ait déjà
   // été entièrement réglé — suit son propre paiement, indépendant de
   // solde_paye/solde_mode/solde_activite_id (voir repriseActiviteCible et
@@ -936,6 +942,7 @@ export const EMPTY_CLIENT: Omit<Client, "id" | "created_at" | "updated_at"> = {
   paiement_integral_mode: "",
   solde_rdv_valide: false,
   solde_rdv_finalise: false,
+  solde_frais_cb: 0,
   reprise_montant: 0,
   reprise_mode: "",
   reprise_activite_id: null,

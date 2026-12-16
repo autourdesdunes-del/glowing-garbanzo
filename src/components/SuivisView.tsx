@@ -23,6 +23,13 @@ import {
 import { addDays, localDateStr } from "@/lib/dates";
 import { fmtDateLong } from "@/lib/planningViewFormat";
 import { deaccent } from "@/lib/deaccent";
+import {
+  BADGE_TERMINAL_CB,
+  estPaiementCb,
+  fraisCb,
+  libelleModeRdvCourt,
+  montantAEncaisser,
+} from "@/lib/paiementRdv";
 import { CANAUX } from "@/lib/constants";
 import {
   acompteWaitingWarning,
@@ -1147,7 +1154,17 @@ export default function SuivisView({
                         <span className="rounded-full bg-white px-2 py-0.5 text-xs text-[#171717]">
                           👤 {c.solde_assigne_a || "Non assigné"}
                         </span>
-                        <span className="font-medium text-red-700">{euros(montant)} €</span>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-xs text-[#171717]">
+                          {libelleModeRdvCourt(c.solde_mode) || "—"}
+                        </span>
+                        <span className="font-medium text-red-700">
+                          {euros(montantAEncaisser(montant, c.solde_mode))} €
+                        </span>
+                        {estPaiementCb(c.solde_mode) && (
+                          <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-[#171717]">
+                            {BADGE_TERMINAL_CB}
+                          </span>
+                        )}
                       </div>
                     </div>
                   );
@@ -1164,8 +1181,11 @@ export default function SuivisView({
               <div className="space-y-3">
                 {rdvTodayRows.map((c) => {
                   const montant = soldeRestantFor(c);
-                  const clientMsg = `Bonjour ${c.nom || ""}, petit rappel pour aujourd'hui : rendez-vous à ${c.solde_rdv_heure || "l'heure convenue"} devant l'hôtel ${c.hotel || "—"} (à l'extérieur) pour le règlement du solde de ${euros(montant)} €. À tout à l'heure !`;
-                  const teamMsg = `Payment appointment today — ${c.nom || "No name"} — Hotel ${c.hotel || "—"} — ${c.solde_rdv_heure || "time ?"} — Amount to collect: ${euros(montant)} €`;
+                  // Avec la carte, le montant annoncé au client comme à
+                  // l'équipe est celui du terminal, frais compris.
+                  const aEncaisser = montantAEncaisser(montant, c.solde_mode);
+                  const clientMsg = `Bonjour ${c.nom || ""}, petit rappel pour aujourd'hui : rendez-vous à ${c.solde_rdv_heure || "l'heure convenue"} devant l'hôtel ${c.hotel || "—"} (à l'extérieur) pour le règlement du solde de ${euros(aEncaisser)} €${estPaiementCb(c.solde_mode) ? ` (${euros(montant)} € + ${euros(fraisCb(montant))} € de frais carte)` : ""}. À tout à l'heure !`;
+                  const teamMsg = `Payment appointment today — ${c.nom || "No name"} — Hotel ${c.hotel || "—"} — ${c.solde_rdv_heure || "time ?"} — ${libelleModeRdvCourt(c.solde_mode) || "?"} — Amount to collect: ${euros(aEncaisser)} €${estPaiementCb(c.solde_mode) ? " — BRING THE CARD TERMINAL" : ""}`;
                   return (
                     <div
                       key={c.id}
@@ -1181,9 +1201,17 @@ export default function SuivisView({
                         <span className="rounded-full bg-white px-2 py-0.5 text-xs text-[#171717]">
                           👤 {c.solde_assigne_a || "Non assigné"}
                         </span>
-                        <span className="font-medium text-[#171717]">
-                          {euros(montant)} €
+                        <span className="rounded-full bg-white px-2 py-0.5 text-xs text-[#171717]">
+                          {libelleModeRdvCourt(c.solde_mode) || "—"}
                         </span>
+                        <span className="font-medium text-[#171717]">
+                          {euros(montantAEncaisser(montant, c.solde_mode))} €
+                        </span>
+                        {estPaiementCb(c.solde_mode) && (
+                          <span className="rounded-full bg-amber-400 px-2 py-0.5 text-xs font-bold text-[#171717]">
+                            {BADGE_TERMINAL_CB}
+                          </span>
+                        )}
                         <span className="flex-1" />
                       </div>
                       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -1256,6 +1284,14 @@ export default function SuivisView({
                             <div className="text-neutral-500">{c.solde_rdv_heure}</div>
                             <div className="font-medium text-[#171717]">{c.nom || "Sans nom"}</div>
                             <div className="text-neutral-500">{c.hotel || "Hôtel ?"}</div>
+                            <div className="mt-1 text-neutral-500">
+                              {libelleModeRdvCourt(c.solde_mode) || "—"}
+                            </div>
+                            {estPaiementCb(c.solde_mode) && (
+                              <div className="mt-1 rounded bg-amber-400 px-1.5 py-0.5 text-center text-[10px] font-bold text-[#171717]">
+                                {BADGE_TERMINAL_CB}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>

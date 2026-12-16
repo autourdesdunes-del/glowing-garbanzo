@@ -4,6 +4,13 @@ import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentUserNom } from "@/lib/currentUser";
 import {
+  BADGE_TERMINAL_CB,
+  estPaiementCb,
+  fraisCb,
+  libelleModeRdvCourt,
+  montantAEncaisser,
+} from "@/lib/paiementRdv";
+import {
   Client,
   ClientHotel,
   HotelReference,
@@ -685,9 +692,23 @@ export function ActivityDetailModal({
                 {client.solde_rdv_heure ? ` — ${client.solde_rdv_heure}` : ""}
                 {client.solde_rdv_lieu ? ` — ${client.solde_rdv_lieu}` : ""}
               </p>
-              <p className="mt-1 whitespace-nowrap text-xs font-semibold">
-                Montant : {euros(montantRdv)} €
+              <p className="mt-1 text-xs">
+                {libelleModeRdvCourt(client.solde_mode) || "Moyen de paiement ?"}
               </p>
+              <p className="mt-1 whitespace-nowrap text-xs font-semibold">
+                Montant : {euros(montantAEncaisser(montantRdv, client.solde_mode))} €
+                {estPaiementCb(client.solde_mode) && (
+                  <span className="font-normal">
+                    {" "}
+                    ({euros(montantRdv)} € + {euros(fraisCb(montantRdv))} € de frais carte)
+                  </span>
+                )}
+              </p>
+              {estPaiementCb(client.solde_mode) && (
+                <p className="mt-1 inline-block rounded-full bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-[#171717]">
+                  {BADGE_TERMINAL_CB}
+                </p>
+              )}
             </button>
             {clientReservations.length > 0 && (
               <div className="space-y-1 border-t border-blue-200 px-3 py-2 text-xs">

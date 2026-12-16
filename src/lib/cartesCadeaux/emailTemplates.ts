@@ -19,7 +19,11 @@ function euros(n: number) {
 }
 function fmtDateFr(dateStr: string | null) {
   if (!dateStr) return "--";
-  const d = new Date(dateStr + "T00:00:00");
+  // created_at vient de Supabase en timestamp complet ("...T10:36:11+00:00") ;
+  // date_expiration est une simple date ("YYYY-MM-DD") qui a besoin du suffixe
+  // pour ne pas être interprétée en UTC minuit la veille — bug trouvé lors du
+  // test du 2026-12-16 : "Payé via PayPal le Invalid Date" sur l'e-mail acheteur.
+  const d = new Date(dateStr.includes("T") ? dateStr : dateStr + "T00:00:00");
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 }
 function maskEmail(email: string) {

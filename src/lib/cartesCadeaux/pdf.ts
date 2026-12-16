@@ -1,12 +1,22 @@
 import jsPDF from "jspdf";
 import QRCode from "qrcode";
+import {
+  bricolageGrotesqueBoldBuffer,
+  dmSansRegularBuffer,
+  dmSansBoldBuffer,
+  dmSansItalicBuffer,
+} from "./fonts";
 
 // Genere le PDF (A4) joint aux deux e-mails de carte cadeau (acheteur et
 // beneficiaire) — cote serveur (webhook + cron), donc pas de DOM/canvas
 // disponible : dessin vectoriel jsPDF pur, comme generateMonthlyReport.ts.
-// Polices Bricolage Grotesque/Great Vibes du site non embarquees ici (pas
-// de fichier de police dans le depot) : on reste sur Helvetica — simplifie
-// par rapport a la maquette, mais memes couleurs et meme structure.
+// Polices Bricolage Grotesque (titres) et DM Sans (texte courant) embarquees
+// depuis fonts.ts (sous-ensembles Latin + accents francais) — remplace
+// Helvetica standard, qui ne supportait pas les accents correctement et ne
+// correspondait pas a la charte du site. Corrige aussi deux bugs trouves en
+// testant le flux complet du 2026-12-16 : "emise le NaN/NaN/NaN" (date mal
+// formatee) et le chevauchement du prenom avec les pyramides / de l'anneau
+// du ruban avec la lune.
 
 export type CarteCadeauPdfData = {
   code: string;
@@ -20,9 +30,9 @@ export type CarteCadeauPdfData = {
 };
 
 const THEMES: Record<string, { sky: [number, number, number]; ground: [number, number, number]; label: string }> = {
-  nuit: { sky: [13, 20, 42], ground: [92, 42, 29], label: "Nuit a Gizeh" },
+  nuit: { sky: [13, 20, 42], ground: [92, 42, 29], label: "Nuit à Gizeh" },
   mer: { sky: [10, 68, 64], ground: [10, 68, 64], label: "Mer Rouge" },
-  desert: { sky: [143, 84, 40], ground: [107, 61, 28], label: "Desert dore" },
+  desert: { sky: [143, 84, 40], ground: [107, 61, 28], label: "Désert doré" },
 };
 
 const SAND: [number, number, number] = [243, 232, 214];
@@ -31,12 +41,30 @@ const BROWN: [number, number, number] = [138, 90, 52];
 const GOLD: [number, number, number] = [201, 151, 62];
 const CREAM: [number, number, number] = [246, 236, 216];
 
+let fontsRegistered = false;
+function ensureFonts(doc: jsPDF) {
+  if (fontsRegistered) return;
+  const register = (buf: Buffer, vfsName: string, family: string, style: string) => {
+    doc.addFileToVFS(vfsName, buf.toString("base64"));
+    doc.addFont(vfsName, family, style);
+  };
+  register(bricolageGrotesqueBoldBuffer(), "BricolageGrotesque-Bold.ttf", "BricolageGrotesque", "bold");
+  register(dmSansRegularBuffer(), "DMSans-Regular.ttf", "DMSans", "normal");
+  register(dmSansBoldBuffer(), "DMSans-Bold.ttf", "DMSans", "bold");
+  register(dmSansItalicBuffer(), "DMSans-Italic.ttf", "DMSans", "italic");
+  fontsRegistered = true;
+}
+
 function pad2(n: number) {
   return (n < 10 ? "0" : "") + n;
 }
 function fmtDateFr(dateStr: string | null) {
   if (!dateStr) return "--";
-  const d = new Date(dateStr + "T00:00:00");
+  // dateExpiration est "YYYY-MM-DD" (a besoin du suffixe pour eviter un
+  // decalage UTC d'un jour) ; createdAt vient de Supabase en timestamp
+  // complet et le contient deja — concatener aveuglement produisait
+  // "NaN/NaN/NaN" (bug trouve en testant le flux complet du 2026-12-16).
+  const d = new Date(dateStr.includes("T") ? dateStr : dateStr + "T00:00:00");
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 function euros(n: number) {
@@ -59,27 +87,35 @@ function drawPyramid(doc: jsPDF, apexX: number, apexY: number, baseY: number, ha
 export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promise<Buffer> {
   const theme = THEMES[data.theme] || THEMES.nuit;
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+  ensureFonts(doc);
   const W = 210;
   const bannerH = 150;
+  // Bande "sol" agrandie (30mm au lieu de 22) pour que le prenom et le
+  // montant ne chevauchent plus les pyramides, qui s'arretent desormais
+  // net au sommet de cette bande.
+  const groundH = 30;
+  const groundY = bannerH - groundH;
 
   // --- Banniere (visuel de la carte) ---
   doc.setFillColor(theme.sky[0], theme.sky[1], theme.sky[2]);
   doc.rect(0, 0, W, bannerH, "F");
   doc.setFillColor(theme.ground[0], theme.ground[1], theme.ground[2]);
-  doc.rect(0, bannerH - 22, W, 22, "F");
+  doc.rect(0, groundY, W, groundH, "F");
 
   if (data.theme === "nuit") {
+    // Lune decalee vers la gauche (x=150 au lieu de 172) pour ne plus
+    // toucher l'anneau decoratif du ruban dore (centre a x=187, r=7).
     doc.setFillColor(CREAM[0], CREAM[1], CREAM[2]);
-    doc.circle(172, 26, 9, "F");
+    doc.circle(150, 26, 9, "F");
   } else {
     doc.setFillColor(CREAM[0], CREAM[1], CREAM[2]);
     doc.circle(130, 24, 11, "F");
   }
 
   if (data.theme !== "mer") {
-    drawPyramid(doc, 46, 92, bannerH - 22, 30, [217, 182, 121], [181, 137, 74]);
-    drawPyramid(doc, 76, 76, bannerH - 22, 36, [224, 196, 139], [189, 150, 85]);
-    drawPyramid(doc, 108, 104, bannerH - 22, 24, [210, 173, 110], [168, 125, 68]);
+    drawPyramid(doc, 46, 92, groundY, 30, [217, 182, 121], [181, 137, 74]);
+    drawPyramid(doc, 76, 76, groundY, 36, [224, 196, 139], [189, 150, 85]);
+    drawPyramid(doc, 108, 104, groundY, 24, [210, 173, 110], [168, 125, 68]);
   }
 
   // Ruban dore
@@ -90,41 +126,44 @@ export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promi
   doc.circle(187, 22, 7, "S");
 
   doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.setFontSize(9);
   doc.text("A U T O U R   D E S   D U N E S", 16, 22);
 
   doc.setTextColor(CREAM[0], CREAM[1], CREAM[2]);
-  doc.setFont("helvetica", "bolditalic");
+  doc.setFont("BricolageGrotesque", "bold");
   doc.setFontSize(34);
-  doc.text("Joyeux Noel", 16, 46);
+  doc.text("Joyeux Noël", 16, 46);
 
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.setFontSize(13);
   doc.text("CARTE CADEAU", 16, 56);
 
+  // --- POUR / nom / montant : places dans la bande "sol", sous les
+  // pyramides, qui s'arretent desormais a groundY — plus de chevauchement.
   doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.setFontSize(9);
-  doc.text("POUR", 16, bannerH - 38);
+  doc.text("POUR", 16, groundY + 10);
+  doc.setFont("BricolageGrotesque", "bold");
   doc.setFontSize(22);
-  doc.text(data.destinataireNom || "...", 16, bannerH - 28);
+  doc.text(data.destinataireNom || "...", 16, groundY + 22);
 
   const amountText = euros(data.montant);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(30);
+  doc.setFont("BricolageGrotesque", "bold");
+  doc.setFontSize(28);
   const amtW = doc.getTextWidth(amountText);
-  doc.text(amountText, 178 - amtW, bannerH - 28);
+  doc.text(amountText, 178 - amtW, groundY + 22);
 
   // --- Bas de page (sable) ---
   doc.setFillColor(SAND[0], SAND[1], SAND[2]);
   doc.rect(0, bannerH, W, 297 - bannerH, "F");
 
   doc.setTextColor(INK[0], INK[1], INK[2]);
-  doc.setFont("helvetica", "italic");
+  doc.setFont("DMSans", "italic");
   doc.setFontSize(13);
   const msgY = wrapAndDraw(doc, data.messagePersonnel || "", 16, bannerH + 16, 118, 6);
-  doc.setFont("helvetica", "normal");
+  doc.setFont("DMSans", "normal");
   doc.setFontSize(10);
   doc.setTextColor(BROWN[0], BROWN[1], BROWN[2]);
   doc.text(`— avec toute l'affection de ${data.acheteurNom || "..."}`, 16, msgY + 6);
@@ -140,14 +179,14 @@ export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promi
   doc.setLineWidth(0.6);
   doc.roundedRect(qrBoxX, qrBoxY, 52, 58, 3, 3, "S");
   doc.addImage(qrDataUrl, "PNG", qrBoxX + 10, qrBoxY + 6, 32, 32);
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.setFontSize(8);
   doc.setTextColor(BROWN[0], BROWN[1], BROWN[2]);
   doc.text("CODE CADEAU", qrBoxX + 26, qrBoxY + 42, { align: "center" });
   doc.setFontSize(12);
   doc.setTextColor(INK[0], INK[1], INK[2]);
   doc.text(data.code, qrBoxX + 26, qrBoxY + 49, { align: "center" });
-  doc.setFont("helvetica", "normal");
+  doc.setFont("DMSans", "normal");
   doc.setFontSize(8);
   doc.setTextColor(BROWN[0], BROWN[1], BROWN[2]);
   doc.text(`Valable jusqu'au ${fmtDateFr(data.dateExpiration)}`, qrBoxX + 26, qrBoxY + 55, { align: "center" });
@@ -158,14 +197,14 @@ export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promi
   doc.line(16, dividerY, 194, dividerY);
 
   const stepsY = dividerY + 10;
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.setFontSize(13);
   doc.setTextColor(INK[0], INK[1], INK[2]);
   doc.text("Comment l'utiliser ?", 16, stepsY);
   const steps = [
-    "Choisis ton activite ou ton excursion sur autourdesduneshurghada.com.",
-    "Utilise ton code au moment de reserver (ou envoie-le-nous sur WhatsApp).",
-    "On vient te chercher a ton hotel. Profite !",
+    "Choisis ton activité ou ton excursion sur autourdesduneshurghada.com.",
+    "Utilise ton code au moment de réserver (ou envoie-le-nous sur WhatsApp).",
+    "On vient te chercher à ton hôtel. Profite !",
   ];
   let sy = stepsY + 8;
   doc.setFontSize(9);
@@ -173,36 +212,36 @@ export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promi
     doc.setFillColor(INK[0], INK[1], INK[2]);
     doc.circle(18, sy - 1.5, 3, "F");
     doc.setTextColor(255, 255, 255);
-    doc.setFont("helvetica", "bold");
+    doc.setFont("DMSans", "bold");
     doc.setFontSize(7);
     doc.text(String(i + 1), 18, sy, { align: "center" });
     doc.setTextColor(INK[0], INK[1], INK[2]);
-    doc.setFont("helvetica", "normal");
+    doc.setFont("DMSans", "normal");
     doc.setFontSize(9);
     sy = wrapAndDraw(doc, steps[i], 24, sy, 96, 4.6) + 4;
   }
 
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.setFontSize(13);
-  doc.text("Des idees ?", 128, stepsY);
-  doc.setFont("helvetica", "normal");
+  doc.text("Des idées ?", 128, stepsY);
+  doc.setFont("DMSans", "normal");
   doc.setFontSize(9);
   const ideasY = wrapAndDraw(
     doc,
-    "Une journee a Louxor, les dauphins, Orange Bay, une plongee decouverte... plus de 90 activites et excursions.",
+    "Une journée à Louxor, les dauphins, Orange Bay, une plongée découverte... plus de 90 activités et excursions.",
     128,
     stepsY + 8,
     66,
     4.6
   );
-  doc.setFont("helvetica", "bold");
+  doc.setFont("DMSans", "bold");
   doc.text("WhatsApp +20 155 622 1115", 128, ideasY + 4);
   doc.text("Instagram @autourdesduneshurghada", 128, ideasY + 10);
 
-  doc.setFont("helvetica", "normal");
+  doc.setFont("DMSans", "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(BROWN[0], BROWN[1], BROWN[2]);
-  const footerText = `Carte cadeau n° ${data.code} · emise le ${fmtDateFr(data.createdAt)} · valable sur toutes les activites et excursions Autour des Dunes · non remboursable.`;
+  const footerText = `Carte cadeau n° ${data.code} · émise le ${fmtDateFr(data.createdAt)} · valable sur toutes les activités et excursions Autour des Dunes · non remboursable.`;
   doc.text(footerText, 16, 288);
 
   return Buffer.from(doc.output("arraybuffer"));

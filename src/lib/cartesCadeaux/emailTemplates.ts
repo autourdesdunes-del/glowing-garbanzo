@@ -32,27 +32,18 @@ function maskEmail(email: string) {
   return `${email.slice(0, at)}@••••${email.slice(email.lastIndexOf("."))}`;
 }
 
+// Le visuel etait auparavant dessine en CSS pur (position absolute,
+// clip-path, aspect-ratio) : Gmail et Outlook n'appliquent pas ce genre de
+// CSS dans un e-mail, donc la carte ne s'affichait pas du tout chez le
+// destinataire. Remplace par une image PNG generee cote serveur (route
+// /api/cartes-cadeaux/card-image, meme principe que le QR code), avec le
+// texte (nom, montant) toujours present juste en dessous en alternative —
+// demande de Melanie, 2026-12-16.
 function cardVisualHtml(theme: string, destinataireNom: string, montant: number) {
-  const t = THEME_CSS[theme] || THEME_CSS.nuit;
+  const imgUrl = `${CRM_APP_URL}/api/cartes-cadeaux/card-image?theme=${encodeURIComponent(theme)}&nom=${encodeURIComponent(destinataireNom)}&montant=${encodeURIComponent(montant)}`;
   return `
-  <div role="img" aria-label="Carte cadeau Autour des Dunes, ${montant} €, pour ${destinataireNom}" style="position: relative; width: 100%; aspect-ratio: 1.6; border-radius: 20px; overflow: hidden; background: linear-gradient(180deg, ${t.skyFrom} 0%, ${t.skyTo} 100%); box-shadow: 0 18px 40px rgba(8,22,44,0.35)">
-    <span style="position: absolute; left: 55%; top: 34%; width: 8%; aspect-ratio: 1; border-radius: 50%; background: #F6E7B8; box-shadow: 0 0 30px 8px rgba(246,231,184,0.45)"></span>
-    <span style="position: absolute; left: 2%; bottom: 13%; width: 50%; aspect-ratio: 1.6; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: linear-gradient(110deg, #E2B978 0 50%, #A97C45 50% 100%)"></span>
-    <span style="position: absolute; left: 36%; bottom: 13%; width: 36%; aspect-ratio: 1.6; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: linear-gradient(110deg, #D7AC6A 0 50%, #9A6F3B 50% 100%)"></span>
-    <span style="position: absolute; left: 64%; bottom: 13%; width: 21%; aspect-ratio: 1.6; clip-path: polygon(50% 0, 100% 100%, 0 100%); background: linear-gradient(110deg, #E2B978 0 50%, #A97C45 50% 100%)"></span>
-    <span style="position: absolute; left: 0; right: 0; bottom: 0; height: 14%; background: linear-gradient(180deg, #B88A52, #8A6236)"></span>
-    <span style="position: absolute; top: 0; bottom: 0; right: 9%; width: 6%; background: linear-gradient(90deg, #B88A3E, #F1D592 45%, #C9963F)"></span>
-    <span style="position: absolute; inset: 12px; border: 1.5px solid rgba(241,213,146,0.6); border-radius: 14px"></span>
-    <div style="position: absolute; left: 7%; top: 9%; display: flex; flex-direction: column; gap: 2px; color: #FFFFFF">
-      <span style="font-size: 9px; font-weight: 700; letter-spacing: 4px; color: #F1D592">AUTOUR DES DUNES</span>
-      <span style="font-family: 'Great Vibes', cursive; font-size: 45px; line-height: 1; color: #F1D592">Joyeux Noël</span>
-      <span style="font-size: 10px; font-weight: 700; letter-spacing: 4px">CARTE CADEAU</span>
-    </div>
-    <div style="position: absolute; left: 7%; bottom: 7%; color: #FFFFFF; display: flex; flex-direction: column; text-shadow: 0 2px 8px rgba(0,0,0,0.5)">
-      <span style="font-size: 9px; letter-spacing: 2px; font-weight: 700">POUR</span>
-      <b style="font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-size: 23px; line-height: 1">${destinataireNom}</b>
-    </div>
-    <div style="position: absolute; right: 19%; bottom: 6%; color: #FFFFFF; font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-weight: 800; font-size: 44px; line-height: 1; text-shadow: 0 3px 12px rgba(0,0,0,0.5)">${euros(montant)}</div>
+  <div style="position: relative; width: 100%">
+    <img src="${imgUrl}" alt="Carte cadeau Autour des Dunes, ${euros(montant)}, pour ${destinataireNom}" width="600" height="375" style="display: block; width: 100%; height: auto; border-radius: 20px; box-shadow: 0 18px 40px rgba(8,22,44,0.35)">
   </div>`;
 }
 

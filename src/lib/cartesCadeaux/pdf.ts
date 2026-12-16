@@ -41,9 +41,13 @@ const BROWN: [number, number, number] = [138, 90, 52];
 const GOLD: [number, number, number] = [201, 151, 62];
 const CREAM: [number, number, number] = [246, 236, 216];
 
-let fontsRegistered = false;
 function ensureFonts(doc: jsPDF) {
-  if (fontsRegistered) return;
+  // L'enregistrement des polices (addFileToVFS/addFont) est propre a CHAQUE
+  // instance jsPDF, pas global — un cache "deja fait" au niveau du module
+  // sautait l'enregistrement sur le deuxieme PDF genere (acheteur puis
+  // beneficiaire, dans le meme appel webhook), qui retombait alors
+  // silencieusement sur Times. Bug trouve en inspectant le PDF reçu le
+  // 2026-12-16 (pdffonts : aucune police embarquee).
   const register = (buf: Buffer, vfsName: string, family: string, style: string) => {
     doc.addFileToVFS(vfsName, buf.toString("base64"));
     doc.addFont(vfsName, family, style);
@@ -52,7 +56,6 @@ function ensureFonts(doc: jsPDF) {
   register(dmSansRegularBuffer(), "DMSans-Regular.ttf", "DMSans", "normal");
   register(dmSansBoldBuffer(), "DMSans-Bold.ttf", "DMSans", "bold");
   register(dmSansItalicBuffer(), "DMSans-Italic.ttf", "DMSans", "italic");
-  fontsRegistered = true;
 }
 
 function pad2(n: number) {
@@ -118,9 +121,10 @@ export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promi
     drawPyramid(doc, 108, 104, groundY, 24, [210, 173, 110], [168, 125, 68]);
   }
 
-  // Ruban dore
+  // Ruban dore — s'arrete net au sommet de la bande "sol" (ne descend plus
+  // jusqu'au prix, qui est maintenant dans cette bande).
   doc.setFillColor(GOLD[0], GOLD[1], GOLD[2]);
-  doc.rect(182, 6, 10, bannerH - 16, "F");
+  doc.rect(182, 6, 10, groundY - 6, "F");
   doc.setDrawColor(GOLD[0], GOLD[1], GOLD[2]);
   doc.setLineWidth(1.2);
   doc.circle(187, 22, 7, "S");

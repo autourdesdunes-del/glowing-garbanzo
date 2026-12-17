@@ -95,12 +95,24 @@ function DemandeCard({
   onMarquerStatut: (id: string, statut: DemandeReservation["statut"]) => void;
 }) {
   const total = (demande.panier || []).reduce((s, l) => s + (l.prixTotal || 0), 0);
+  // Au moins une activité "sur demande" dans ce panier : l'équipe doit
+  // vérifier la disponibilité réelle (souvent avec Hossam) avant de
+  // répondre — jamais traiter cette demande comme une réservation
+  // d'office confirmée (demande de Mélanie, 2026-12-17).
+  const aUneActiviteSurDemande = (demande.panier || []).some((l) => l.surDemande);
 
   return (
     <div className="rounded-xl border border-neutral-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="font-semibold text-[#171717]">{demande.nom || "Sans nom"}</div>
+          <div className="flex items-center gap-2">
+            <div className="font-semibold text-[#171717]">{demande.nom || "Sans nom"}</div>
+            {aUneActiviteSurDemande && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                À confirmer – sur demande
+              </span>
+            )}
+          </div>
           <div className="text-xs text-neutral-500">
             {demande.email}
             {demande.email && demande.telephone && " · "}
@@ -126,6 +138,11 @@ function DemandeCard({
               </span>
               <span className="font-mono text-neutral-600">{euros(l.prixTotal)} €</span>
             </div>
+            {l.surDemande && (
+              <div className="mt-0.5 text-xs font-semibold text-amber-700">
+                Sur demande — vérifier la disponibilité à cette date avant de répondre
+              </div>
+            )}
             {l.champsRequis && Object.keys(l.champsRequis).length > 0 && (
               <div className="mt-0.5 text-xs text-neutral-500">
                 {Object.entries(l.champsRequis)

@@ -458,6 +458,25 @@ export default function CatalogueView({
               </div>
 
               <div className="mb-3">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-neutral-700">
+                  <input
+                    type="checkbox"
+                    checked={a.disponibilite_sur_demande}
+                    onChange={(e) =>
+                      onUpdate(a.id, { disponibilite_sur_demande: e.target.checked })
+                    }
+                  />
+                  Disponibilité sur demande
+                </label>
+                <p className="mt-1.5 text-xs text-neutral-400">
+                  Le client choisit librement sa date (dans la limite du délai ci-dessus) —
+                  le site affiche une mention « disponibilité à vérifier » et la demande
+                  arrive marquée « À confirmer – sur demande » dans Suivis &gt; Demandes du
+                  site, sans jamais dire « réservation confirmée ».
+                </p>
+              </div>
+
+              <div className="mb-3">
                 <p className="mb-1.5 text-sm font-medium text-neutral-700">
                   Tags (pour trier le catalogue par thème)
                 </p>

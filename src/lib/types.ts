@@ -32,6 +32,12 @@ export type CatalogueItem = {
   // côté site (src/lib/types.ts de autour-des-dunes-vitrine).
   delai_reservation_jours: number;
   delai_reservation_heure_limite: number;
+  // Disponibilité sur demande (demande de Mélanie, 2026-12-17) : le client
+  // choisit n'importe quelle date (dans la limite du délai ci-dessus), et
+  // la demande part marquée « à vérifier avant de confirmer » plutôt que
+  // de laisser croire que le départ est garanti — voir
+  // libelleStatutDemande() et surDemande sur DemandeReservationLigne.
+  disponibilite_sur_demande: boolean;
   pu_adulte: number;
   pu_enfant: number;
   pu_bebe: number;
@@ -482,6 +488,11 @@ export type DemandeReservationLigne = {
   // l'activité n'en demandait pas, absent sur les demandes envoyées avant
   // ce champ.
   dechargeAccepteeLe?: string;
+  // Copié depuis disponibilite_sur_demande au moment de l'ajout au panier
+  // (demande de Mélanie, 2026-12-17) — l'équipe doit vérifier la
+  // disponibilité réelle à cette date avant de répondre au client. Absent
+  // sur les demandes envoyées avant ce champ (= false).
+  surDemande?: boolean;
 };
 
 // Demande de réservation reçue depuis la vitrine publique — simple "boîte

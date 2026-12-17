@@ -59,7 +59,12 @@ function cardImageHtml(theme: string, destinataireNom: string, montant: number) 
 }
 
 function pdfRowHtml(code: string) {
+  // Encadre cliquable (ouvre/telecharge le PDF via la route /pdf, qui le
+  // regenere a la volee depuis la base) — il ne menait nulle part avant,
+  // demande de Melanie, 2026-12-18.
+  const pdfUrl = `${CRM_APP_URL}/api/cartes-cadeaux/pdf?code=${encodeURIComponent(code)}`;
   return `
+  <a href="${pdfUrl}" style="display:block;text-decoration:none;color:inherit">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1.5px solid #DECBA9;border-radius:16px">
     <tr>
       <td width="44" style="padding:12px 0 12px 14px">
@@ -67,10 +72,14 @@ function pdfRowHtml(code: string) {
       </td>
       <td style="padding:12px 14px" valign="middle">
         <div style="font-size:15px;font-weight:700;color:#2E2620">Carte-cadeau-${code}.pdf</div>
-        <div style="font-size:13px;color:#76644F;margin-top:2px">Pièce jointe · format A4, prête à imprimer</div>
+        <div style="font-size:13px;color:#76644F;margin-top:2px">Pièce jointe · format A4, prête à imprimer · appuyez pour ouvrir</div>
+      </td>
+      <td width="24" align="right" style="padding:12px 14px 12px 0" valign="middle">
+        <span style="font-size:18px;color:#B9965F">›</span>
       </td>
     </tr>
-  </table>`;
+  </table>
+  </a>`;
 }
 
 function ctaButtonHtml(href: string, label: string, bg: string, color: string) {

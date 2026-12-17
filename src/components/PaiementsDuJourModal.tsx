@@ -15,6 +15,7 @@ import {
   reservationsActives,
   resaTotalMontant,
   soldeInclutAcompteImpaye,
+  totalSejourMontant,
 } from "@/lib/resa";
 import { todayStr } from "@/lib/dates";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -165,9 +166,11 @@ function totalSejourDe(
   resaOptions: Record<string, ReservationOption[]>,
   resaTarifs: Record<string, ReservationTarif[]>
 ) {
-  return reservationsActives(reservations.filter((r) => r.client_id === c.id)).reduce(
-    (sum, r) => sum + resaTotalMontant(r, c, resaOptions[r.id] || [], resaTarifs[r.id] || []),
-    0
+  return totalSejourMontant(
+    c,
+    reservations.filter((r) => r.client_id === c.id),
+    resaOptions,
+    resaTarifs
   );
 }
 

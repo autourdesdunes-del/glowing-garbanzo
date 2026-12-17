@@ -28,7 +28,7 @@ import {
   resaTotalMontant,
   trierProspectsReserve,
   reservationsActives,
-  reservationsVendues,
+  reservationsPourCA,
   SharedActivityAlert,
   urgenceProspect,
 } from "@/lib/resa";
@@ -726,11 +726,12 @@ export default function DashboardView({
     byStatut[c.statut] = (byStatut[c.statut] || 0) + 1;
   });
 
-  // reservationsVendues, jamais reservationsActives : une activité encore
+  // reservationsPourCA, jamais reservationsActives : une activité encore
   // en Brouillon (prix pas finalisé) ne doit jamais gonfler le CA affiché
-  // à la Direction (voir le commentaire sur cette fonction, resa.ts).
+  // à la Direction, mais une activité annulée payée et non remboursée doit
+  // y compter (voir le commentaire sur cette fonction, resa.ts).
   const caTotal = isDirection
-    ? reservationsVendues(reservations).reduce((s, r) => {
+    ? reservationsPourCA(reservations).reduce((s, r) => {
         // Un client pas encore chargé (décalage de synchro entre les deux
         // listes) faisait planter tout le tableau de bord (resaTotalMontant
         // lisait client.adultes sur undefined) au lieu de simplement

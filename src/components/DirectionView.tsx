@@ -16,7 +16,7 @@ import {
   ReservationTarif,
   TransfertTaxeModificationRequest,
 } from "@/lib/types";
-import { cleanActivityTitle, remboursementImpact, reservationsVendues, resaTotalMontant } from "@/lib/resa";
+import { cleanActivityTitle, remboursementImpact, reservationsPourCA, resaTotalMontant } from "@/lib/resa";
 import { pickupSortMinutes } from "@/lib/planningViewFormat";
 import { STATS_HISTORIQUES_MENSUELLES } from "@/lib/statsHistoriques";
 import { downloadCsv } from "@/lib/csv";
@@ -529,7 +529,7 @@ function ComptabiliteBilanPage({
     // "✓ Valider cette activité") — sans ce filtre, un prospect jamais
     // confirmé gonflait quand même le CA en direct (incident vécu,
     // 2026-10-19/20, même famille que Sylvain Mormentyn).
-    const ventesMois = reservationsVendues(reservations).filter(
+    const ventesMois = reservationsPourCA(reservations).filter(
       (r) =>
         (r.date_debut || "").slice(0, 7) === todayYm &&
         clients.find((c) => c.id === r.client_id)?.statut === "Client confirmé"
@@ -1060,7 +1060,7 @@ function BeneficesView({
 
   const ventesAnnee = useMemo(
     () =>
-      reservationsVendues(reservations).filter(
+      reservationsPourCA(reservations).filter(
         (r) =>
           (r.date_debut || "").slice(0, 4) === String(annee) &&
           clients.find((c) => c.id === r.client_id)?.statut === "Client confirmé"
@@ -1533,7 +1533,7 @@ export default function DirectionView({
     catalogueByNom[normalizeNom(a.nom)] = a;
   });
 
-  const rows = reservationsVendues(reservations)
+  const rows = reservationsPourCA(reservations)
     .filter(
       (r) =>
         inRange(r.date_debut) &&
@@ -1643,7 +1643,7 @@ export default function DirectionView({
   // sélecteur mois/plage ci-dessous (lui sert à l'export et aux tops, pas
   // au résumé du mois "en direct"). Même logique que `rows`, filtrée sur le
   // mois courant plutôt que sur `dateFrom`/`dateTo`.
-  const rowsMoisActuel = reservationsVendues(reservations)
+  const rowsMoisActuel = reservationsPourCA(reservations)
     .filter(
       (r) =>
         (r.date_debut || "").slice(0, 7) === currentMonth &&
@@ -1694,7 +1694,7 @@ export default function DirectionView({
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   });
   const statsByMonthAll: Record<string, { ca: number; marge: number; clients: number }> = {};
-  reservationsVendues(reservations).forEach((r) => {
+  reservationsPourCA(reservations).forEach((r) => {
     const key = (r.date_debut || "").slice(0, 7);
     if (!key) return;
     const client = clients.find((c) => c.id === r.client_id);

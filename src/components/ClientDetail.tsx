@@ -47,6 +47,7 @@ import {
   findMomentConflict,
   reservationsActives,
   soldeRestantSejour,
+  totalSejourMontant,
   STATUT_PAIEMENT_OPTIONS,
   StatutPaiementKey,
 } from "@/lib/resa";
@@ -1007,10 +1008,7 @@ export default function ClientDetail({
       // n'a jamais été réglée (vécu : Louxor en mini-bus payé le 25/08,
       // puis plongée sous-marine ajoutée ensuite affichée "Payé" à tort).
       if (client.solde_paye && !client.solde_montant) {
-        const totalAvant = reservationsActives(reservations).reduce(
-          (s, r) => s + resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []),
-          0
-        );
+        const totalAvant = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
         onChange({ solde_montant: totalAvant });
       }
       // Cette nouvelle activité peut être l'occasion de consommer un avoir
@@ -1517,10 +1515,7 @@ export default function ClientDetail({
     [allClients, client.id, client.telephone]
   );
 
-  const totalSejourHeader = reservationsActives(reservations).reduce(
-    (s, r) => s + resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []),
-    0
-  );
+  const totalSejourHeader = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
   const autoInfosManquantes = infosManquantesAuto(client, reservations, hotelsRef, clientHotels);
   const manuelInfosManquantes = client.infos_manquantes.filter(
     (s) => s !== "Complet" && !autoInfosManquantes.includes(s)

@@ -492,10 +492,7 @@ export function paiementProgress(
   resaTarifs: Record<string, ReservationTarif[]>,
   etapes: PaiementEtape[] = []
 ): { totalSejour: number; totalPaye: number; reste: number; soldeRestant: number; soldeMontantRegle: number } {
-  const totalSejour = reservationsActives(reservations).reduce(
-    (s, rr) => s + resaTotalMontant(rr, client, resaOptions[rr.id] || [], resaTarifs[rr.id] || []),
-    0
-  );
+  const totalSejour = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
   // Compte dès qu'un acompte est réellement encaissé/validé, quel que soit
   // le type de paiement actuellement affiché — rebasculer "Type de
   // paiement" sur "intégral" après coup ne doit jamais faire disparaître de
@@ -751,8 +748,41 @@ export function remboursementImpact(r: Remboursement): { ca: number; marge: numb
 // paiement) sans jamais être supprimée — elle reste consultable, juste
 // exclue des sommes. Toujours passer les réservations par ici avant de les
 // sommer.
+// Exception : une activité annulée mais payée avant l'annulation ET jamais
+// remboursée (ni remboursement, ni avoir, voir badgeAnnulation ci-dessus —
+// "Payée, non remboursée") n'est PAS couverte par ce filtre. L'agence garde
+// cet argent définitivement ; voir reservationsAnnuleesGardees ci-dessous,
+// à ajouter séparément partout où ça doit compter (total du séjour, CA).
 export function reservationsActives(reservations: Reservation[]) {
   return reservations.filter((r) => r.statut_resa !== "Annulée");
+}
+
+// Activités annulées mais payées avant l'annulation et jamais remboursées
+// (ni remboursement, ni avoir) — l'argent reste chez l'agence, donc doit
+// compter comme n'importe quelle activité vendue dans le total du séjour
+// et le CA Direction, même si l'activité elle-même n'a plus lieu (vécu :
+// dossier Rosen, spa à 30€ "Payée, non remboursée" disparu du total après
+// annulation — demande de Mélanie, 2026-12-17). À l'inverse, une activité
+// remboursée ou transformée en avoir ne doit jamais compter ici : l'argent
+// est reparti ou reste dû sous une autre forme.
+export function reservationsAnnuleesGardees(reservations: Reservation[]) {
+  return reservations.filter(
+    (r) => r.statut_resa === "Annulée" && r.annulation_paye_avant && r.annulation_remb_avoir === ""
+  );
+}
+
+// Total du séjour = activités actives + annulées gardées — factorisé ici
+// pour que les 3 endroits qui calculent ce total (paiementProgress,
+// acompteWaitingWarning, soldeRestantSejour) ne divergent jamais entre eux.
+export function totalSejourMontant(
+  client: Client,
+  reservations: Reservation[],
+  resaOptions: Record<string, ReservationOption[]>,
+  resaTarifs: Record<string, ReservationTarif[]>
+) {
+  return reservationsActives(reservations)
+    .concat(reservationsAnnuleesGardees(reservations))
+    .reduce((s, rr) => s + resaTotalMontant(rr, client, resaOptions[rr.id] || [], resaTarifs[rr.id] || []), 0);
 }
 
 // Le numéro de chambre se demande à J-1 de la toute première activité du
@@ -784,6 +814,16 @@ export function firstActivityDateMap(reservations: Reservation[]): Map<string, s
 // avant un calcul de CA/marge/vente.
 export function reservationsVendues(reservations: Reservation[]) {
   return reservationsActives(reservations).filter((r) => r.statut_resa === "Confirmée");
+}
+
+// reservationsVendues + les annulées gardées (voir
+// reservationsAnnuleesGardees) — réservé aux calculs d'argent (CA/marge du
+// tableau de bord Direction), jamais à un affichage d'activités (la fiche
+// client côté client, ClientPreviewView, doit continuer à n'utiliser que
+// reservationsVendues : une activité annulée ne doit jamais réapparaître
+// dans "Mon séjour" même si l'agence a gardé l'argent).
+export function reservationsPourCA(reservations: Reservation[]) {
+  return reservationsVendues(reservations).concat(reservationsAnnuleesGardees(reservations));
 }
 
 // Point de collecte du solde (acompte + activité désignée, ou paiement
@@ -878,10 +918,7 @@ export function activitePaiementWarning(
       .sort((a, b) => (a.date_debut || "").localeCompare(b.date_debut || ""))[0];
     if (!prochaine || prochaine.id !== r.id) return null;
   }
-  const totalSejour = reservationsActives(reservations).reduce(
-    (s, rr) => s + resaTotalMontant(rr, client, resaOptions[rr.id] || [], resaTarifs[rr.id] || []),
-    0
-  );
+  const totalSejour = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
   const acompte = client.acompte_valide ? Number(client.acompte_montant) || 0 : 0;
   // Un avoir consommé réduit le montant restant dû pour tout le séjour, où
   // qu'il soit collecté (règle du solde unique par séjour) — jamais un
@@ -943,10 +980,7 @@ export function acompteWaitingWarning(
       .filter((rr) => rr.date_debut)
       .sort((a, b) => (a.date_debut || "").localeCompare(b.date_debut || ""));
     if (sortedIntegral.length > 0 && sortedIntegral[0].id === r.id) {
-      const montant = reservationsActives(reservations).reduce(
-        (sum, rr) => sum + resaTotalMontant(rr, client, resaOptions[rr.id] || [], resaTarifs[rr.id] || []),
-        0
-      );
+      const montant = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
       return { montant, mode: client.solde_mode };
     }
   }
@@ -2459,10 +2493,7 @@ export function soldeRestantSejour(
   resaTarifs: Record<string, ReservationTarif[]>,
   paiementsEtapes: PaiementEtape[]
 ) {
-  const totalSejour = reservationsActives(reservations).reduce(
-    (sum, r) => sum + resaTotalMontant(r, client, resaOptions[r.id] || [], resaTarifs[r.id] || []),
-    0
-  );
+  const totalSejour = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
   const acomptePaye = client.acompte_paye ? Number(client.acompte_montant) || 0 : 0;
   // reservationsActives(), pas reservations brut : sinon un avoir consommé
   // sur une activité ensuite annulée reste compté ici alors qu'elle ne

@@ -93,7 +93,11 @@ function lignesPourReservation(
       { label: "Adulte", nb: nbAd, pu: Number(r.pu_adulte) || 0 },
       { label: "Enfant", nb: nbEnf, pu: Number(r.pu_enfant) || 0 },
       { label: "Bébé", nb: nbBebe, pu: Number(r.pu_bebe) || 0 },
-      { label: "Enfant 3 ans", nb: nbEnf3, pu: Number(r.pu_enfant_3ans) || 0 },
+      {
+        label: r.pu_enfant_3ans_age ? `Enfant ${r.pu_enfant_3ans_age}` : "Enfant 3 ans",
+        nb: nbEnf3,
+        pu: Number(r.pu_enfant_3ans) || 0,
+      },
       { label: "Accompagnateur", nb: nbAcc, pu: Number(r.pu_accompagnateur) || 0 },
     ].filter((t) => t.nb > 0);
 

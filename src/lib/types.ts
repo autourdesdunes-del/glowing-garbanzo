@@ -296,6 +296,11 @@ export type Reservation = {
   pu_bebe: number;
   pu_accompagnateur: number;
   pu_enfant_3ans: number;
+  // Tranche d'âge affichée pour pu_enfant_3ans, snapshotée depuis le
+  // catalogue au moment de l'ajout (même logique que les autres
+  // pu_* ci-dessus) — "" = repli sur le libellé par défaut (voir
+  // resaBreakdown()/generateClientDocument.ts).
+  pu_enfant_3ans_age: string;
   tarif_mode: "personne" | "groupe";
   prix_groupe_base: number;
   prix_groupe_extra1: number;

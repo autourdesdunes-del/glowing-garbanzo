@@ -2690,8 +2690,9 @@ export function resaBreakdown(
       });
     }
     if (nbEnf3 > 0) {
+      const trancheEnfant3 = r.pu_enfant_3ans_age || "3 ans";
       lines.push({
-        label: `${fmtEuros(r.pu_enfant_3ans)} € x ${nbEnf3} enfant(s) 3 ans`,
+        label: `${fmtEuros(r.pu_enfant_3ans)} € x ${nbEnf3} enfant(s) ${trancheEnfant3}`,
         amount: nbEnf3 * (Number(r.pu_enfant_3ans) || 0),
       });
     }

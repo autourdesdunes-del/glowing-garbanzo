@@ -93,7 +93,7 @@ export async function GET(request: Request) {
           style={{
             position: "absolute",
             top: 0,
-            bottom: 0,
+            height: GROUND_Y,
             right: 110,
             width: 70,
             background: "linear-gradient(90deg, #B88A3E, #F1D592 45%, #C9963F)",

@@ -206,9 +206,9 @@ export async function buildCarteCadeauPdfBuffer(data: CarteCadeauPdfData): Promi
   doc.setTextColor(INK[0], INK[1], INK[2]);
   doc.text("Comment l'utiliser ?", 16, stepsY);
   const steps = [
-    "Choisis ton activité ou ton excursion sur autourdesduneshurghada.com.",
-    "Utilise ton code au moment de réserver (ou envoie-le-nous sur WhatsApp).",
-    "On vient te chercher à ton hôtel. Profite !",
+    "Choisissez votre activité ou votre excursion sur autourdesduneshurghada.com.",
+    "Utilisez votre code au moment de réserver (ou envoyez-le-nous sur WhatsApp).",
+    "Nous venons vous chercher à votre hôtel. Profitez-en !",
   ];
   let sy = stepsY + 8;
   doc.setFontSize(9);

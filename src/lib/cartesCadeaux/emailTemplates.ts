@@ -2,9 +2,15 @@ import { AGENCY_CONTACT, CRM_APP_URL } from "@/lib/constants";
 
 // Les deux e-mails de carte cadeau (acheteur + beneficiaire), adaptes des
 // maquettes validees (artboards EmailCadeauOffert / EmailCadeauRecu) —
-// demande de Melanie, 2026-12-09. Simplifies le 2026-12-17 (moins de blocs,
-// plus d'espace, visuel de carte mis en avant) et passes au vouvoiement a
-// cette meme date — demande de Melanie.
+// demande de Melanie, 2026-12-09. Simplifies et passes au vouvoiement le
+// 2026-12-17 — demande de Melanie.
+//
+// IMPORTANT : mise en page 100% en <table> (role="presentation"), jamais en
+// flexbox/grid. Verifie en conditions reelles le 2026-12-17 : Gmail web
+// supprime les declarations display:flex/flex-direction des styles en
+// ligne, ce qui ecrasait toute la mise en page (texte tasse dans des
+// colonnes etroites, blocs entiers invisibles). Les tables sont la seule
+// methode fiable cote e-mail (Gmail web/mobile, Apple Mail, Outlook).
 
 const THEME_CSS: Record<string, { skyFrom: string; skyTo: string; label: string }> = {
   nuit: { skyFrom: "#16294d", skyTo: "#0d1f3d", label: "Nuit à Gizeh" },
@@ -19,8 +25,8 @@ function fmtDateFr(dateStr: string | null) {
   if (!dateStr) return "--";
   // created_at vient de Supabase en timestamp complet ("...T10:36:11+00:00") ;
   // date_expiration est une simple date ("YYYY-MM-DD") qui a besoin du suffixe
-  // pour ne pas être interprétée en UTC minuit la veille — bug trouvé lors du
-  // test du 2026-12-16 : "Payé via PayPal le Invalid Date" sur l'e-mail acheteur.
+  // pour ne pas être interprétée en UTC minuit la veille — bug trouvé le
+  // 2026-12-16 : "Payé via PayPal le Invalid Date" sur l'e-mail acheteur.
   const d = new Date(dateStr.includes("T") ? dateStr : dateStr + "T00:00:00");
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 }
@@ -30,37 +36,73 @@ function maskEmail(email: string) {
   return `${email.slice(0, at)}@••••${email.slice(email.lastIndexOf("."))}`;
 }
 
+// --- Petits blocs de mise en page reutilisables, en table ---
+
+function spacer(h: number) {
+  return `<tr><td style="height:${h}px;line-height:${h}px;font-size:1px">&nbsp;</td></tr>`;
+}
+
+function section(innerHtml: string, padding = "0 24px") {
+  return `<tr><td style="padding:${padding}">${innerHtml}</td></tr>`;
+}
+
 // Le visuel etait auparavant dessine en CSS pur (position absolute,
 // clip-path, aspect-ratio) : Gmail et Outlook n'appliquent pas ce genre de
 // CSS dans un e-mail, donc la carte ne s'affichait pas du tout chez le
 // destinataire. Remplace par une image PNG generee cote serveur (route
 // /api/cartes-cadeaux/card-image, meme principe que le QR code), avec le
 // texte (nom, montant) toujours present dans l'attribut alt — demande de
-// Melanie, 2026-12-16. Mise en avant (plus grande, seule dans son bloc) le
-// 2026-12-17 : c'est la premiere chose que la personne voit, elle doit etre
-// aussi soignee que le PDF.
-function cardVisualHtml(theme: string, destinataireNom: string, montant: number) {
+// Melanie, 2026-12-16.
+function cardImageHtml(theme: string, destinataireNom: string, montant: number) {
   const imgUrl = `${CRM_APP_URL}/api/cartes-cadeaux/card-image?theme=${encodeURIComponent(theme)}&nom=${encodeURIComponent(destinataireNom)}&montant=${encodeURIComponent(montant)}`;
-  return `
-  <div style="width: 100%">
-    <img src="${imgUrl}" alt="Carte cadeau Autour des Dunes, ${euros(montant)}, pour ${destinataireNom}" width="600" height="375" style="display: block; width: 100%; max-width: 600px; height: auto; border-radius: 20px; box-shadow: 0 18px 40px rgba(8,22,44,0.35)">
-  </div>`;
+  return `<img src="${imgUrl}" alt="Carte cadeau Autour des Dunes, ${euros(montant)}, pour ${destinataireNom}" width="552" style="display:block;width:100%;max-width:552px;height:auto;border-radius:20px">`;
 }
 
 function pdfRowHtml(code: string) {
   return `
-  <div style="display: flex; align-items: center; gap: 12px; background: #FFFFFF; border: 1.5px solid #DECBA9; border-radius: 16px; padding: 12px 14px">
-    <span style="width: 44px; height: 52px; flex-shrink: 0; border-radius: 8px; background: #B4412F; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; letter-spacing: 1px">PDF</span>
-    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">Carte-cadeau-${code}.pdf</b><span style="font-size: 13px; color: #76644F">Pièce jointe · format A4, prête à imprimer</span></span>
-  </div>`;
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1.5px solid #DECBA9;border-radius:16px">
+    <tr>
+      <td width="44" style="padding:12px 0 12px 14px">
+        <table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="44" height="52" align="center" valign="middle" style="background:#B4412F;border-radius:8px;color:#FFFFFF;font-size:12px;font-weight:700;letter-spacing:1px;font-family:'DM Sans',Helvetica,Arial,sans-serif">PDF</td></tr></table>
+      </td>
+      <td style="padding:12px 14px" valign="middle">
+        <div style="font-size:15px;font-weight:700;color:#2E2620">Carte-cadeau-${code}.pdf</div>
+        <div style="font-size:13px;color:#76644F;margin-top:2px">Pièce jointe · format A4, prête à imprimer</div>
+      </td>
+    </tr>
+  </table>`;
+}
+
+function ctaButtonHtml(href: string, label: string, bg: string, color: string) {
+  return `
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+    <tr><td align="center" style="background:${bg};border-radius:999px">
+      <a href="${href}" style="display:block;padding:16px 20px;font-family:'DM Sans',Helvetica,Arial,sans-serif;font-weight:700;font-size:16px;color:${color};text-decoration:none">${label}</a>
+    </td></tr>
+  </table>`;
 }
 
 function footerHtml(lignes: string[]) {
   return `
-  <div style="margin: 26px 0 0; padding: 18px 24px 26px; border-top: 1px solid #DECBA9; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; color: #76644F">
-    ${lignes.map((l) => `<span>${l}</span>`).join("\n    ")}
-    <span>Autour des Dunes · Hurghada, Égypte · <a href="https://www.autourdesduneshurghada.com/carte-cadeau/">Conditions de la carte cadeau</a> · <a href="https://www.instagram.com/${AGENCY_CONTACT.instagram}/">Instagram</a></span>
-  </div>`;
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #DECBA9">
+    <tr><td style="padding:18px 24px 26px;font-family:'DM Sans',Helvetica,Arial,sans-serif;font-size:13px;line-height:1.6;color:#76644F">
+      ${lignes.map((l) => `${l}<br>`).join("\n      ")}
+      Autour des Dunes · Hurghada, Égypte · <a href="https://www.autourdesduneshurghada.com/carte-cadeau/" style="color:#76644F">Conditions de la carte cadeau</a> · <a href="https://www.instagram.com/${AGENCY_CONTACT.instagram}/" style="color:#76644F">Instagram</a>
+    </td></tr>
+  </table>`;
+}
+
+function wrapEmail(innerRows: string) {
+  return `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#E9E4DC">
+  <tr>
+    <td align="center" style="padding:32px 12px">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#F3E8D6;border-radius:26px;font-family:'DM Sans',Helvetica,Arial,sans-serif;color:#2E2620">
+        ${innerRows}
+      </table>
+    </td>
+  </tr>
+</table>`;
 }
 
 export type CarteCadeauEmailData = {
@@ -85,117 +127,124 @@ export function renderBuyerEmail(d: CarteCadeauEmailData): { subject: string; ht
   const themeLabel = (THEME_CSS[d.theme] || THEME_CSS.nuit).label;
   const subject = `Votre carte cadeau pour ${d.destinataireNom} est prête`;
 
-  const envoiBlock = d.envoiImmediat
+  const envoiInner = d.envoiImmediat
     ? `
-      <div style="margin: 22px 24px 0; background: #0B1E3A; color: #FFFFFF; border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 8px">
-        <span style="font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #F1D592">ENVOYÉE</span>
-        <b style="font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-size: 22px; line-height: 1.15">${d.destinataireNom} l'a déjà reçue par e-mail.</b>
-        <span style="font-size: 14px; line-height: 1.5; color: #CFD9EA">Avec votre petit mot, à l'adresse ${maskEmail(d.destinataireEmail)}.</span>
-      </div>`
+      <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#F1D592">ENVOYÉE</div>
+      <div style="font-size:22px;font-weight:800;line-height:1.2;margin-top:8px">${d.destinataireNom} l'a déjà reçue par e-mail.</div>
+      <div style="font-size:14px;line-height:1.5;color:#CFD9EA;margin-top:8px">Avec votre petit mot, à l'adresse ${maskEmail(d.destinataireEmail)}.</div>`
     : `
-      <div style="margin: 22px 24px 0; background: #0B1E3A; color: #FFFFFF; border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
-        <span style="font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #F1D592">ENVOI PROGRAMMÉ</span>
-        <b style="font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-size: 22px; line-height: 1.15">${d.destinataireNom} la recevra par e-mail le ${fmtDateFr(d.dateEnvoi)}.</b>
-        <span style="font-size: 14px; line-height: 1.5; color: #CFD9EA">Avec votre petit mot, à l'adresse ${maskEmail(d.destinataireEmail)}. Vous pouvez changer la date ou l'envoyer tout de suite.</span>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap">
-          <a href="${CRM_APP_URL}/api/cartes-cadeaux/envoyer-maintenant?code=${encodeURIComponent(d.code)}&token=${encodeURIComponent(d.token)}" style="flex: 1 1 160px; display: flex; align-items: center; justify-content: center; min-height: 46px; border-radius: 999px; background: #F1D592; color: #0B1E3A; font-weight: 700; text-decoration: none">Envoyer maintenant</a>
-          <a href="${CRM_APP_URL}/api/cartes-cadeaux/changer-date?code=${encodeURIComponent(d.code)}&token=${encodeURIComponent(d.token)}" style="flex: 1 1 160px; display: flex; align-items: center; justify-content: center; min-height: 46px; border-radius: 999px; border: 1.5px solid rgba(241,213,146,0.7); color: #F1D592; font-weight: 700; text-decoration: none">Changer la date</a>
-        </div>
+      <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#F1D592">ENVOI PROGRAMMÉ</div>
+      <div style="font-size:22px;font-weight:800;line-height:1.2;margin-top:8px">${d.destinataireNom} la recevra par e-mail le ${fmtDateFr(d.dateEnvoi)}.</div>
+      <div style="font-size:14px;line-height:1.5;color:#CFD9EA;margin-top:8px">Avec votre petit mot, à l'adresse ${maskEmail(d.destinataireEmail)}. Vous pouvez changer la date ou l'envoyer tout de suite.</div>
+      <div style="margin-top:14px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td width="50%" style="padding-right:4px">${ctaButtonHtml(`${CRM_APP_URL}/api/cartes-cadeaux/envoyer-maintenant?code=${encodeURIComponent(d.code)}&token=${encodeURIComponent(d.token)}`, "Envoyer maintenant", "#F1D592", "#0B1E3A")}</td>
+          <td width="50%" style="padding-left:4px">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="border:1.5px solid rgba(241,213,146,0.7);border-radius:999px">
+              <a href="${CRM_APP_URL}/api/cartes-cadeaux/changer-date?code=${encodeURIComponent(d.code)}&token=${encodeURIComponent(d.token)}" style="display:block;padding:14.5px 16px;font-weight:700;font-size:16px;color:#F1D592;text-decoration:none">Changer la date</a>
+            </td></tr></table>
+          </td>
+        </tr></table>
       </div>`;
 
-  const html = `
-<div style="width: 100%; background: #E9E4DC; padding: 32px 0; box-sizing: border-box; font-family: 'DM Sans', Helvetica, Arial, sans-serif; color: #2E2620">
-  <div style="max-width: 600px; margin: 0 auto; padding: 0 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
-    <div style="background: #F3E8D6; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column">
-      <div style="padding: 28px 24px 0; display: flex; flex-direction: column; gap: 18px">
-        <span style="font-size: 13px; font-weight: 700; letter-spacing: 4px; color: #8A5A34">AUTOUR DES DUNES</span>
-        <div style="display: flex; flex-direction: column; gap: 8px">
-          <span style="align-self: flex-start; background: #DDEBD3; color: #2F5E2C; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700">✓ Paiement confirmé · ${euros(d.montant)}</span>
-          <h1 style="margin: 0; font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-weight: 800; font-size: 36px; line-height: 1.05; letter-spacing: -1px">Merci ${d.acheteurNom},<br>${d.destinataireNom} va adorer.</h1>
-        </div>
-        <div style="padding: 6px 0 2px">${cardVisualHtml(d.theme, d.destinataireNom, d.montant)}</div>
-      </div>
+  const rows = [
+    section(
+      `<div style="font-size:13px;font-weight:700;letter-spacing:4px;color:#8A5A34;padding-top:28px">AUTOUR DES DUNES</div>
+       <table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:12px"><tr><td style="background:#DDEBD3;color:#2F5E2C;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:700">✓ Paiement confirmé · ${euros(d.montant)}</td></tr></table>
+       <div style="font-family:'Bricolage Grotesque',Helvetica,Arial,sans-serif;font-weight:800;font-size:32px;line-height:1.15;letter-spacing:-0.5px;margin-top:10px">Merci ${d.acheteurNom}, ${d.destinataireNom} va adorer.</div>`
+    ),
+    spacer(18),
+    section(cardImageHtml(d.theme, d.destinataireNom, d.montant)),
+    spacer(22),
+    section(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0B1E3A;color:#FFFFFF;border-radius:22px"><tr><td style="padding:20px">${envoiInner}</td></tr></table>`),
+    spacer(20),
+    section(pdfRowHtml(d.code)),
+    spacer(18),
+    section(`
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border-radius:20px">
+        <tr><td style="padding:18px 20px">
+          <div style="font-size:17px;font-weight:700">Votre reçu</div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px"><tr>
+            <td style="font-size:15px">Carte cadeau « ${themeLabel} » pour ${d.destinataireNom}</td>
+            <td align="right" style="font-size:15px;font-weight:700;white-space:nowrap">${euros(d.montant)}</td>
+          </tr></table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px"><tr>
+            <td style="font-size:14px;color:#5A4A3C">Code</td>
+            <td align="right" style="font-size:14px;color:#5A4A3C;white-space:nowrap">${d.code}</td>
+          </tr></table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px"><tr>
+            <td style="font-size:14px;color:#5A4A3C">Valable jusqu'au</td>
+            <td align="right" style="font-size:14px;color:#5A4A3C;white-space:nowrap">${fmtDateFr(d.dateExpiration)}</td>
+          </tr></table>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;border-top:1px solid #EADCC4"><tr>
+            <td style="font-size:14px;color:#5A4A3C;padding-top:10px">Payé via ${d.paiementMode} le ${fmtDateFr(d.createdAt)}</td>
+            <td align="right" style="font-size:14px;color:#5A4A3C;white-space:nowrap;padding-top:10px">n° ${d.paypalOrderId || "--"}</td>
+          </tr></table>
+        </td></tr>
+      </table>`),
+    spacer(24),
+    section(`
+      <div style="font-size:15px;line-height:1.55">Une question sur votre carte ? Nous vous répondons sur WhatsApp au <b>${AGENCY_CONTACT.whatsapp}</b>, tous les jours de 9h30 à 21h.</div>
+      <div style="margin-top:10px"><a href="https://www.autourdesduneshurghada.com/carte-cadeau/" style="font-weight:700;color:#3E2E22;text-decoration:underline">Offrir une autre carte</a></div>`),
+    spacer(20),
+    `<tr><td>${footerHtml([`Carte valable 12 mois sur toutes nos activités et excursions, utilisable en plusieurs fois, non remboursable.`])}</td></tr>`,
+  ].join("\n");
 
-      ${envoiBlock}
-
-      <div style="margin: 24px 24px 0; display: flex; flex-direction: column; gap: 12px">
-        ${pdfRowHtml(d.code)}
-      </div>
-
-      <div style="margin: 20px 24px 0; background: #FFFFFF; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
-        <b style="font-size: 17px">Votre reçu</b>
-        <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 15px"><span>Carte cadeau « ${themeLabel} » pour ${d.destinataireNom}</span><b style="white-space: nowrap">${euros(d.montant)}</b></div>
-        <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: #5A4A3C"><span>Code</span><span style="white-space: nowrap">${d.code}</span></div>
-        <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: #5A4A3C"><span>Valable jusqu'au</span><span style="white-space: nowrap">${fmtDateFr(d.dateExpiration)}</span></div>
-        <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: #5A4A3C; border-top: 1px solid #EADCC4; padding-top: 10px"><span>Payé via ${d.paiementMode} le ${fmtDateFr(d.createdAt)}</span><span style="white-space: nowrap">n° ${d.paypalOrderId || "--"}</span></div>
-      </div>
-
-      <div style="margin: 28px 24px 0; padding: 0 4px; display: flex; flex-direction: column; gap: 10px">
-        <span style="font-size: 15px; line-height: 1.55">Une question sur votre carte ? Nous vous répondons sur WhatsApp au <b>${AGENCY_CONTACT.whatsapp}</b>, tous les jours de 9h30 à 21h.</span>
-        <a href="https://www.autourdesduneshurghada.com/carte-cadeau/" style="align-self: flex-start; font-weight: 700; color: #3E2E22; text-decoration: underline">Offrir une autre carte</a>
-      </div>
-      ${footerHtml([`Carte valable 12 mois sur toutes nos activités et excursions, utilisable en plusieurs fois, non remboursable.`])}
-    </div>
-  </div>
-</div>`;
-
-  return { subject, html };
+  return { subject, html: wrapEmail(rows) };
 }
 
 export function renderRecipientEmail(d: CarteCadeauEmailData): { subject: string; html: string } {
   const subject = `${d.destinataireNom}, ${d.acheteurNom} vous offre un cadeau 🎁`;
   const qrUrl = `${CRM_APP_URL}/api/cartes-cadeaux/qrcode?code=${encodeURIComponent(d.code)}`;
 
-  const html = `
-<div style="width: 100%; background: #E9E4DC; padding: 32px 0; box-sizing: border-box; font-family: 'DM Sans', Helvetica, Arial, sans-serif; color: #2E2620">
-  <div style="max-width: 600px; margin: 0 auto; padding: 0 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px">
-    <div style="background: #F3E8D6; border-radius: 26px; overflow: hidden; display: flex; flex-direction: column">
-      <div style="padding: 28px 24px 0; display: flex; flex-direction: column; gap: 18px">
-        <span style="font-size: 13px; font-weight: 700; letter-spacing: 4px; color: #8A5A34">AUTOUR DES DUNES</span>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <span style="font-size: 16px; color: #76644F">${d.destinataireNom}, quelqu'un pense à vous…</span>
-          <h1 style="margin: 0; font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-weight: 800; font-size: 36px; line-height: 1.05; letter-spacing: -1px">${d.acheteurNom} vous offre<br>un bout d'Égypte.</h1>
-        </div>
-        <div style="padding: 6px 0 2px">${cardVisualHtml(d.theme, d.destinataireNom, d.montant)}</div>
-      </div>
+  const messageBlock = d.messagePersonnel
+    ? `${spacer(18)}${section(`
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFDF8;border-radius:20px">
+        <tr><td style="padding:20px 22px">
+          <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#8A5A34">LE PETIT MOT DE ${d.acheteurNom.toUpperCase()}</div>
+          <div style="font-family:'Great Vibes',cursive;font-size:30px;line-height:1.25;color:#3E2E22;margin-top:8px">${d.messagePersonnel}</div>
+        </td></tr>
+      </table>`)}`
+    : "";
 
-      ${
-        d.messagePersonnel
-          ? `<div style="margin: 22px 24px 0; background: #FFFDF8; border-radius: 20px; padding: 20px 22px; box-shadow: 0 2px 10px rgba(62,46,34,0.06); display: flex; flex-direction: column; gap: 8px">
-        <span style="font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #8A5A34">LE PETIT MOT DE ${d.acheteurNom.toUpperCase()}</span>
-        <p style="margin: 0; font-family: 'Great Vibes', cursive; font-size: 32px; line-height: 1.15; color: #3E2E22">${d.messagePersonnel}</p>
-      </div>`
-          : ""
-      }
+  const rows = [
+    section(
+      `<div style="font-size:13px;font-weight:700;letter-spacing:4px;color:#8A5A34;padding-top:28px">AUTOUR DES DUNES</div>
+       <div style="font-size:16px;color:#76644F;margin-top:12px">${d.destinataireNom}, quelqu'un pense à vous…</div>
+       <div style="font-family:'Bricolage Grotesque',Helvetica,Arial,sans-serif;font-weight:800;font-size:32px;line-height:1.15;letter-spacing:-0.5px;margin-top:6px">${d.acheteurNom} vous offre un bout d'Égypte.</div>`
+    ),
+    spacer(18),
+    section(cardImageHtml(d.theme, d.destinataireNom, d.montant)),
+    messageBlock,
+    spacer(20),
+    section(`
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+        <td style="border:2px dashed #B9965F;border-radius:18px;background:#FFFFFF;padding:14px 16px" valign="top">
+          <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#8A5A34">VOTRE CODE CADEAU</div>
+          <div style="font-family:'Bricolage Grotesque',Helvetica,Arial,sans-serif;font-size:24px;font-weight:800;letter-spacing:1px;white-space:nowrap;margin-top:4px">${d.code}</div>
+          <div style="font-size:13px;color:#5A4A3C;margin-top:4px">Solde ${euros(d.montant)} · valable jusqu'au ${fmtDateFr(d.dateExpiration)}</div>
+        </td>
+        <td width="100" style="padding-left:10px" valign="top">
+          <table role="presentation" width="100" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border-radius:18px"><tr><td align="center" style="padding:14px 8px">
+            <img src="${qrUrl}" width="64" height="64" alt="QR code de la carte" style="width:64px;height:64px;border-radius:8px;display:block;margin:0 auto">
+            <div style="font-size:11px;color:#76644F;margin-top:6px">Scannez-moi</div>
+          </td></tr></table>
+        </td>
+      </tr></table>`),
+    spacer(18),
+    section(ctaButtonHtml(`https://www.autourdesduneshurghada.com/catalogue/?carte=${encodeURIComponent(d.code)}`, "Choisir votre activité", "#3E2E22", "#F3E8D6")),
+    spacer(12),
+    section(pdfRowHtml(d.code)),
+    spacer(24),
+    section(`
+      <div style="font-size:15px;line-height:1.55">Choisissez votre activité, indiquez votre code au moment de réserver (ou envoyez-le-nous sur WhatsApp), et nous venons vous chercher à votre hôtel.</div>
+      <div style="font-size:15px;line-height:1.55;margin-top:10px">Une question, une envie précise ? Une conseillère francophone vous aide à choisir, tous les jours de 9h30 à 21h.</div>
+      <div style="margin-top:10px"><a href="https://wa.me/${AGENCY_CONTACT.whatsapp.replace("+", "")}" style="font-weight:700;color:#3E2E22;text-decoration:underline">WhatsApp ${AGENCY_CONTACT.whatsapp}</a></div>`),
+    spacer(20),
+    `<tr><td>${footerHtml([
+      `Carte cadeau n° ${d.code} offerte par ${d.acheteurNom} · ${euros(d.montant)} · valable jusqu'au ${fmtDateFr(d.dateExpiration)} sur toutes nos activités et excursions, utilisable en plusieurs fois.`,
+    ])}</td></tr>`,
+  ].join("\n");
 
-      <div style="margin: 20px 24px 0; display: flex; gap: 10px; align-items: stretch">
-        <div style="flex: 1; min-width: 0; border: 2px dashed #B9965F; border-radius: 18px; padding: 14px 16px; background: #FFFFFF; display: flex; flex-direction: column; gap: 4px">
-          <span style="font-size: 12px; font-weight: 700; letter-spacing: 2px; color: #8A5A34">VOTRE CODE CADEAU</span>
-          <b style="font-family: 'Bricolage Grotesque', Helvetica, Arial, sans-serif; font-size: 26px; letter-spacing: 1px; white-space: nowrap">${d.code}</b>
-          <span style="font-size: 13px; color: #5A4A3C">Solde ${euros(d.montant)} · valable jusqu'au ${fmtDateFr(d.dateExpiration)}</span>
-        </div>
-        <div style="width: 112px; flex-shrink: 0; border-radius: 18px; background: #FFFFFF; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px">
-          <img src="${qrUrl}" width="64" height="64" alt="QR code de la carte" style="width: 64px; height: 64px; border-radius: 8px; display: block">
-          <span style="font-size: 11px; color: #76644F">Scannez-moi</span>
-        </div>
-      </div>
-
-      <div style="margin: 22px 24px 0; display: flex; flex-direction: column; gap: 10px">
-        <a href="https://www.autourdesduneshurghada.com/catalogue/?carte=${encodeURIComponent(d.code)}" style="display: flex; align-items: center; justify-content: center; min-height: 56px; border-radius: 999px; background: #3E2E22; color: #F3E8D6; font-weight: 700; font-size: 16px; text-decoration: none">Choisir votre activité</a>
-        ${pdfRowHtml(d.code)}
-      </div>
-
-      <div style="margin: 26px 24px 0; padding: 0 4px; display: flex; flex-direction: column; gap: 10px">
-        <span style="font-size: 15px; line-height: 1.55">Choisissez votre activité, indiquez votre code au moment de réserver (ou envoyez-le-nous sur WhatsApp), et nous venons vous chercher à votre hôtel.</span>
-        <span style="font-size: 15px; line-height: 1.55">Une question, une envie précise ? Une conseillère francophone vous aide à choisir, tous les jours de 9h30 à 21h.</span>
-        <a href="https://wa.me/${AGENCY_CONTACT.whatsapp.replace("+", "")}" style="align-self: flex-start; font-weight: 700; color: #3E2E22; text-decoration: underline">WhatsApp ${AGENCY_CONTACT.whatsapp}</a>
-      </div>
-      ${footerHtml([
-        `Carte cadeau n° ${d.code} offerte par ${d.acheteurNom} · ${euros(d.montant)} · valable jusqu'au ${fmtDateFr(d.dateExpiration)} sur toutes nos activités et excursions, utilisable en plusieurs fois.`,
-      ])}
-    </div>
-  </div>
-</div>`;
-
-  return { subject, html };
+  return { subject, html: wrapEmail(rows) };
 }

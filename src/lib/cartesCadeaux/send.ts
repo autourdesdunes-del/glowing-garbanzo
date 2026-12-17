@@ -22,6 +22,7 @@ function toEmailData(carte: CarteCadeau, envoiImmediat: boolean): CarteCadeauEma
     dateExpiration: carte.date_expiration,
     dateEnvoi: carte.date_envoi,
     envoiImmediat,
+    envoiMode: carte.envoi_mode,
     paiementMode: carte.paiement_mode,
     paypalOrderId: carte.paypal_order_id,
     createdAt: carte.created_at,
@@ -64,6 +65,11 @@ export async function sendBuyerConfirmationEmail(carte: CarteCadeau, envoiImmedi
 export async function sendRecipientGiftEmail(carte: CarteCadeau) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return { ok: false, skipped: "RESEND_API_KEY non configurée" };
+  // Garde-fou : une carte "je l'offre moi-même" ne doit jamais partir toute
+  // seule vers le bénéficiaire, même si cette fonction est appelée par
+  // erreur (lien "Envoyer maintenant" deviné, cron mal filtré...) —
+  // demande de Mélanie, 2026-12-17.
+  if (carte.envoi_mode === "moi_meme") return { ok: false, skipped: "carte à offrir par l'acheteur lui-même" };
   if (!carte.destinataire_email) return { ok: false, skipped: "pas d'e-mail bénéficiaire" };
 
   const resend = new Resend(apiKey);

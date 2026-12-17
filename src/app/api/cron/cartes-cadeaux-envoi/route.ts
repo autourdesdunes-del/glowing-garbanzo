@@ -29,6 +29,7 @@ export async function GET(request: Request) {
     .from("cartes_cadeaux")
     .select("*")
     .eq("envoi_statut", "en_attente")
+    .eq("envoi_mode", "programmee")
     .lte("date_envoi", today);
 
   if (error) {

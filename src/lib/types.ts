@@ -1286,6 +1286,7 @@ export type CarteCadeau = {
   destinataire_email: string;
   date_envoi: string | null;
   envoi_statut: "en_attente" | "envoye";
+  envoi_mode: "moi_meme" | "programmee";
   envoye_at: string | null;
   send_token: string;
   acheteur_email_envoye_at: string | null;

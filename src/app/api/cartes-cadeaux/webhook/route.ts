@@ -36,9 +36,15 @@ export async function POST(request: Request) {
     return new Response("Missing fields", { status: 400 });
   }
 
+  // "moi_meme" (nouveau, demande de Melanie le 2026-12-17 pour Noel) : le
+  // beneficiaire ne recoit jamais d'e-mail automatique, l'acheteur garde la
+  // main (carte/PDF dans son propre e-mail). "programmee" : comportement
+  // existant, avec une date obligatoire (peut etre aujourd'hui, auquel cas
+  // on envoie tout de suite comme avant).
+  const envoiMode = payload.envoiMode === "moi_meme" ? "moi_meme" : "programmee";
   const dateEnvoiRaw = payload.dateEnvoi ? String(payload.dateEnvoi) : "";
   const today = new Date().toLocaleDateString("en-CA");
-  const envoiImmediat = !dateEnvoiRaw || dateEnvoiRaw <= today;
+  const envoiImmediat = envoiMode === "programmee" && (!dateEnvoiRaw || dateEnvoiRaw <= today);
 
   const admin = createAdminClient();
   const { data: carte, error } = await admin
@@ -57,8 +63,9 @@ export async function POST(request: Request) {
         message_personnel: String(payload.messagePersonnel || ""),
         date_expiration: payload.dateExpiration ? String(payload.dateExpiration) : null,
         destinataire_email: String(payload.destinataireEmail || ""),
-        date_envoi: envoiImmediat ? null : dateEnvoiRaw,
-        envoi_statut: envoiImmediat ? "envoye" : "en_attente",
+        date_envoi: envoiMode === "moi_meme" ? null : envoiImmediat ? null : dateEnvoiRaw || today,
+        envoi_statut: envoiMode === "moi_meme" ? "en_attente" : envoiImmediat ? "envoye" : "en_attente",
+        envoi_mode: envoiMode,
         envoye_at: envoiImmediat ? new Date().toISOString() : null,
         send_token: randomBytes(16).toString("hex"),
         acheteur_email_envoye_at: new Date().toISOString(),

@@ -459,6 +459,15 @@ export default function HelpView({
                             </span>
                             {c.date_expiration && ` · valable jusqu'au ${new Date(c.date_expiration + "T00:00:00").toLocaleDateString("fr-FR")}`}
                           </p>
+                          {c.envoi_mode === "moi_meme" ? (
+                            <p className="mt-0.5 text-xs text-[#8B4531]">
+                              À offrir par l&apos;acheteur · pas d&apos;envoi automatique au bénéficiaire
+                            </p>
+                          ) : c.envoi_statut === "en_attente" && c.date_envoi ? (
+                            <p className="mt-0.5 text-xs text-[#8B4531]">
+                              Envoi au bénéficiaire prévu le {new Date(c.date_envoi + "T00:00:00").toLocaleDateString("fr-FR")}
+                            </p>
+                          ) : null}
                           {historique.length > 0 && (
                             <button
                               onClick={() => setCarteHistoriqueOuvert((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}

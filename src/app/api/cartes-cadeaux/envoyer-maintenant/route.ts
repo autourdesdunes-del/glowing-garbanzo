@@ -40,6 +40,13 @@ export async function GET(request: Request) {
     });
   }
 
+  if (carte.envoi_mode === "moi_meme") {
+    return new Response(
+      page("Rien à envoyer", "Cette carte est à offrir par vous-même : il n'y a pas d'envoi automatique à déclencher."),
+      { headers: { "Content-Type": "text/html; charset=utf-8" } }
+    );
+  }
+
   const result = await sendRecipientGiftEmail(carte as CarteCadeau);
   if (!result.ok) {
     return new Response(page("Un problème est survenu", "L'e-mail n'a pas pu être envoyé. Réessaie dans un instant ou écris-nous sur WhatsApp."), {

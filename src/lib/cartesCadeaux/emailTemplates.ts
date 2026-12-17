@@ -127,6 +127,7 @@ export type CarteCadeauEmailData = {
   dateExpiration: string | null;
   dateEnvoi: string | null;
   envoiImmediat: boolean;
+  envoiMode: "moi_meme" | "programmee";
   paiementMode: string;
   paypalOrderId: string;
   createdAt: string;
@@ -136,7 +137,12 @@ export function renderBuyerEmail(d: CarteCadeauEmailData): { subject: string; ht
   const themeLabel = (THEME_CSS[d.theme] || THEME_CSS.nuit).label;
   const subject = `Votre carte cadeau pour ${d.destinataireNom} est prête`;
 
-  const envoiInner = d.envoiImmediat
+  const envoiInner = d.envoiMode === "moi_meme"
+    ? `
+      <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#F1D592">À VOUS DE L'OFFRIR</div>
+      <div style="font-size:22px;font-weight:800;line-height:1.2;margin-top:8px">${d.destinataireNom} ne reçoit rien automatiquement.</div>
+      <div style="font-size:14px;line-height:1.5;color:#CFD9EA;margin-top:8px">Imprimez la carte ci-dessous ou transférez le PDF vous-même, quand vous le souhaitez.</div>`
+    : d.envoiImmediat
     ? `
       <div style="font-size:12px;font-weight:700;letter-spacing:2px;color:#F1D592">ENVOYÉE</div>
       <div style="font-size:22px;font-weight:800;line-height:1.2;margin-top:8px">${d.destinataireNom} l'a déjà reçue par e-mail.</div>

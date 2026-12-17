@@ -417,6 +417,48 @@ export default function CatalogueView({
 
               <div className="mb-3">
                 <p className="mb-1.5 text-sm font-medium text-neutral-700">
+                  Délai minimum de réservation en ligne
+                </p>
+                <div className="flex items-end gap-3">
+                  <Field label="Jours avant le départ">
+                    <input
+                      type="number"
+                      min={1}
+                      max={14}
+                      value={a.delai_reservation_jours}
+                      onChange={(e) =>
+                        onUpdate(a.id, { delai_reservation_jours: Number(e.target.value) })
+                      }
+                      className="input w-20"
+                    />
+                  </Field>
+                  <Field label="Heure limite (heure d'Égypte)">
+                    <select
+                      value={a.delai_reservation_heure_limite}
+                      onChange={(e) =>
+                        onUpdate(a.id, {
+                          delai_reservation_heure_limite: Number(e.target.value),
+                        })
+                      }
+                      className="input w-28"
+                    >
+                      {Array.from({ length: 24 }, (_, h) => h).map((h) => (
+                        <option key={h} value={h}>
+                          {h}h
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+                <p className="mt-1.5 text-xs text-neutral-400">
+                  Le site arrête de proposer le prochain jour possible après cette heure —
+                  ex. 1 jour / 20h : réservable la veille jusqu&apos;à 20h, après quoi la
+                  première date devient le surlendemain.
+                </p>
+              </div>
+
+              <div className="mb-3">
+                <p className="mb-1.5 text-sm font-medium text-neutral-700">
                   Tags (pour trier le catalogue par thème)
                 </p>
                 <ChipMultiSelect

@@ -25,6 +25,13 @@ export type CatalogueItem = {
   description: string;
   disponibilites: string;
   jours_disponibles: string[];
+  // Délai minimum de réservation en ligne (demande de Mélanie, 2026-12-18) :
+  // le site ne propose jamais une date plus tôt que
+  // aujourd'hui + delai_reservation_jours, et bascule au jour suivant une
+  // fois l'heure limite (heure d'Égypte) dépassée — voir premiereDatePossible()
+  // côté site (src/lib/types.ts de autour-des-dunes-vitrine).
+  delai_reservation_jours: number;
+  delai_reservation_heure_limite: number;
   pu_adulte: number;
   pu_enfant: number;
   pu_bebe: number;

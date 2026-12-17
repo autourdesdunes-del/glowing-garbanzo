@@ -1283,6 +1283,15 @@ export type CarteCadeau = {
   paiement_mode: string;
 };
 
+export type CarteCadeauUtilisation = {
+  id: string;
+  carte_cadeau_id: string;
+  montant: number;
+  note: string;
+  cree_par: string;
+  created_at: string;
+};
+
 export type BusEscalation = {
   id: string;
   client_id: string;

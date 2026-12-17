@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ArbreNoeud, CarteCadeau, CodePromo, HotelReference, TransfertTaxe } from "@/lib/types";
+import { ArbreNoeud, CarteCadeau, CarteCadeauUtilisation, CodePromo, HotelReference, TransfertTaxe } from "@/lib/types";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { useToast } from "@/components/ToastProvider";
 import TransfertTaxeModificationRequestModal from "@/components/TransfertTaxeModificationRequestModal";
@@ -34,8 +34,12 @@ export default function HelpView({
   const [taxes, setTaxes] = useState<TransfertTaxe[]>([]);
   const [codesPromo, setCodesPromo] = useState<CodePromo[]>([]);
   const [cartesCadeaux, setCartesCadeaux] = useState<CarteCadeau[]>([]);
-  const [carteActionId, setCarteActionId] = useState<string | null>(null);
-  const [carteActionMontant, setCarteActionMontant] = useState("");
+  const [carteUtilisations, setCarteUtilisations] = useState<Record<string, CarteCadeauUtilisation[]>>({});
+  const [carteSearch, setCarteSearch] = useState("");
+  const [carteDeductionId, setCarteDeductionId] = useState<string | null>(null);
+  const [carteDeductionMontant, setCarteDeductionMontant] = useState("");
+  const [carteDeductionNote, setCarteDeductionNote] = useState("");
+  const [carteHistoriqueOuvert, setCarteHistoriqueOuvert] = useState<Record<string, boolean>>({});
   const [loaded, setLoaded] = useState(false);
   const [newHotelNom, setNewHotelNom] = useState("");
   const [newHotelVille, setNewHotelVille] = useState("Hurghada");
@@ -81,57 +85,79 @@ export default function HelpView({
 
   useEffect(() => {
     (async () => {
-      const [{ data: h }, { data: t }, { data: p }, { data: cc }, { data: a }] = await Promise.all([
+      const [{ data: h }, { data: t }, { data: p }, { data: cc }, { data: a }, { data: ccu }] = await Promise.all([
         supabase.from("hotels_reference").select("*").order("nom", { ascending: true }),
         supabase.from("transfert_taxes").select("*").order("ville", { ascending: true }),
         supabase.from("codes_promo").select("*").order("created_at", { ascending: false }),
         supabase.from("cartes_cadeaux").select("*").order("created_at", { ascending: false }),
         supabase.from("arbre_noeuds").select("*").order("ordre", { ascending: true }),
+        supabase.from("cartes_cadeaux_utilisations").select("*").order("created_at", { ascending: false }),
       ]);
       setHotels((h as HotelReference[]) || []);
       setTaxes((t as TransfertTaxe[]) || []);
       setCodesPromo((p as CodePromo[]) || []);
       setCartesCadeaux((cc as CarteCadeau[]) || []);
       setNoeuds((a as ArbreNoeud[]) || []);
+      const utilisationsParCarte: Record<string, CarteCadeauUtilisation[]> = {};
+      for (const u of (ccu as CarteCadeauUtilisation[]) || []) {
+        (utilisationsParCarte[u.carte_cadeau_id] ||= []).push(u);
+      }
+      setCarteUtilisations(utilisationsParCarte);
       setLoaded(true);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const marquerCarteCadeau = async (
-    carte: CarteCadeau,
-    statut: "Partiellement utilisée" | "Utilisée",
-    montantRestant: number
-  ) => {
+  // Déduit un montant du solde d'une carte cadeau et journalise la
+  // déduction (une carte se dépense en plusieurs fois — réservations
+  // prises par WhatsApp avec le code, l'équipe doit retrouver chaque
+  // utilisation, pas juste la dernière) — demande de Mélanie, 2026-12-17.
+  const deduireCarteCadeau = async (carte: CarteCadeau, montant: number, note: string) => {
+    if (!(montant > 0)) {
+      toast("Indique un montant à déduire supérieur à 0.");
+      return;
+    }
     const {
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) return;
     const { data: prof } = await supabase.from("profiles").select("prenom, email").eq("id", user.id).single();
     const parNom = prof?.prenom || (prof?.email || "").split("@")[0] || "Quelqu'un de l'équipe";
+
+    const montantRestant = Math.max(0, carte.montant_restant - montant);
+    const statut: CarteCadeau["statut"] =
+      montantRestant <= 0 ? "Utilisée" : montantRestant < carte.montant_initial ? "Partiellement utilisée" : "Non utilisée";
+    const nowIso = new Date().toISOString();
+
+    const { data: ligne, error: errLigne } = await supabase
+      .from("cartes_cadeaux_utilisations")
+      .insert({ carte_cadeau_id: carte.id, montant, note: note.trim(), cree_par: parNom })
+      .select()
+      .single();
+    if (errLigne || !ligne) {
+      toast("Échec de l'enregistrement de la déduction.");
+      return;
+    }
     const { error } = await supabase
       .from("cartes_cadeaux")
-      .update({
-        statut,
-        montant_restant: montantRestant,
-        utilise_par: parNom,
-        utilise_at: new Date().toISOString(),
-      })
+      .update({ statut, montant_restant: montantRestant, utilise_par: parNom, utilise_at: nowIso })
       .eq("id", carte.id);
     if (error) {
-      toast("Échec de la mise à jour.");
+      toast("Déduction enregistrée, mais échec de la mise à jour du solde — préviens-moi.");
       return;
     }
     setCartesCadeaux((prev) =>
-      prev.map((c) =>
-        c.id === carte.id
-          ? { ...c, statut, montant_restant: montantRestant, utilise_par: parNom, utilise_at: new Date().toISOString() }
-          : c
-      )
+      prev.map((c) => (c.id === carte.id ? { ...c, statut, montant_restant: montantRestant, utilise_par: parNom, utilise_at: nowIso } : c))
     );
-    setCarteActionId(null);
-    setCarteActionMontant("");
-    toast("Carte cadeau mise à jour.");
+    setCarteUtilisations((prev) => ({
+      ...prev,
+      [carte.id]: [ligne as CarteCadeauUtilisation, ...(prev[carte.id] || [])],
+    }));
+    setCarteHistoriqueOuvert((prev) => ({ ...prev, [carte.id]: true }));
+    setCarteDeductionId(null);
+    setCarteDeductionMontant("");
+    setCarteDeductionNote("");
+    toast(montantRestant <= 0 ? "Carte entièrement utilisée." : `Déduit, ${montantRestant}€ restants.`);
   };
 
   const ajouterNoeud = async (parentId: string | null) => {
@@ -376,103 +402,139 @@ export default function HelpView({
         <div>
           <h2 className="font-heading text-lg font-semibold text-[#171717]">🎁 Cartes cadeaux</h2>
           <p className="mt-2 rounded-md bg-[#C9973E]/10 p-3 text-sm text-[#8B4531]">
-            Se remplit toute seule à chaque vente sur le site. Clique sur une carte pour la marquer
-            utilisée ou partiellement utilisée.
+            Se remplit toute seule à chaque vente sur le site. Cherche un code (reçu par WhatsApp
+            par exemple) pour voir son solde et déduire un montant quand tu crées la réservation.
           </p>
-          {cartesCadeaux.length === 0 ? (
-            <p className="mt-4 text-sm text-neutral-400">Aucune carte cadeau vendue pour l&apos;instant.</p>
-          ) : (
-            <div className="mt-3 divide-y divide-[#eaeaea] overflow-hidden rounded-[6px] border border-[#eaeaea] bg-white">
-              {cartesCadeaux.map((c) => (
-                <div key={c.id} className="px-4 py-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-semibold text-[#171717]">
-                        {c.code}{" "}
-                        <span
-                          className={
-                            "ml-2 rounded-full px-2 py-0.5 text-xs font-medium " +
-                            (c.statut === "Utilisée"
-                              ? "bg-[#5C2A1D]/10 text-[#5C2A1D]"
-                              : c.statut === "Partiellement utilisée"
-                                ? "bg-[#C9973E]/20 text-[#8B4531]"
-                                : "bg-[#0F5C56]/10 text-[#0F5C56]")
-                          }
-                        >
-                          {c.statut}
-                        </span>
-                      </p>
-                      <p className="mt-1 text-xs text-[#666666]">
-                        Pour {c.destinataire_nom || "—"} · de la part de {c.acheteur_nom || "—"} ·{" "}
-                        {c.montant_restant}€ restant sur {c.montant_initial}€
-                      </p>
-                      {c.utilise_par && (
-                        <p className="mt-1 text-xs text-neutral-400">
-                          Mis à jour par {c.utilise_par}
-                          {c.utilise_at ? ` le ${new Date(c.utilise_at).toLocaleDateString("fr-FR")}` : ""}
-                        </p>
-                      )}
-                    </div>
-                    {c.statut !== "Utilisée" && (
-                      <div className="flex items-center gap-2">
-                        {carteActionId === c.id ? (
-                          <>
-                            <input
-                              type="number"
-                              step="0.01"
-                              placeholder="Montant restant"
-                              value={carteActionMontant}
-                              onChange={(e) => setCarteActionMontant(e.target.value)}
-                              className="w-28 rounded-md border border-neutral-300 px-2 py-1 text-xs focus:border-[#171717] focus:outline-none"
-                            />
-                            <button
-                              onClick={() =>
-                                marquerCarteCadeau(
-                                  c,
-                                  "Partiellement utilisée",
-                                  Math.max(0, Number(carteActionMontant) || 0)
-                                )
+          <input
+            type="text"
+            value={carteSearch}
+            onChange={(e) => setCarteSearch(e.target.value)}
+            placeholder="Rechercher un code, un nom…"
+            className="mt-3 w-full max-w-sm rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-[#171717] focus:outline-none"
+          />
+          {(() => {
+            const q = carteSearch.trim().toLowerCase();
+            const filtrees = q
+              ? cartesCadeaux.filter(
+                  (c) =>
+                    c.code.toLowerCase().includes(q) ||
+                    c.destinataire_nom.toLowerCase().includes(q) ||
+                    c.acheteur_nom.toLowerCase().includes(q)
+                )
+              : cartesCadeaux;
+            if (cartesCadeaux.length === 0) {
+              return <p className="mt-4 text-sm text-neutral-400">Aucune carte cadeau vendue pour l&apos;instant.</p>;
+            }
+            if (filtrees.length === 0) {
+              return <p className="mt-4 text-sm text-neutral-400">Aucune carte ne correspond à cette recherche.</p>;
+            }
+            return (
+              <div className="mt-3 divide-y divide-[#eaeaea] overflow-hidden rounded-[6px] border border-[#eaeaea] bg-white">
+                {filtrees.map((c) => {
+                  const historique = carteUtilisations[c.id] || [];
+                  const historiqueOuvert = !!carteHistoriqueOuvert[c.id];
+                  return (
+                    <div key={c.id} className="px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-[#171717]">
+                            {c.code}{" "}
+                            <span
+                              className={
+                                "ml-2 rounded-full px-2 py-0.5 text-xs font-medium " +
+                                (c.statut === "Utilisée"
+                                  ? "bg-[#5C2A1D]/10 text-[#5C2A1D]"
+                                  : c.statut === "Partiellement utilisée"
+                                    ? "bg-[#C9973E]/20 text-[#8B4531]"
+                                    : "bg-[#0F5C56]/10 text-[#0F5C56]")
                               }
-                              className="rounded-md bg-[#C9973E] px-2 py-1 text-xs font-medium text-white hover:opacity-90"
                             >
-                              Valider
-                            </button>
+                              {c.statut}
+                            </span>
+                          </p>
+                          <p className="mt-1 text-xs text-[#666666]">
+                            Pour {c.destinataire_nom || "—"} · de la part de {c.acheteur_nom || "—"} ·{" "}
+                            <span className="font-medium text-[#171717]">
+                              {c.montant_restant}€ restant sur {c.montant_initial}€
+                            </span>
+                            {c.date_expiration && ` · valable jusqu'au ${new Date(c.date_expiration + "T00:00:00").toLocaleDateString("fr-FR")}`}
+                          </p>
+                          {historique.length > 0 && (
                             <button
-                              onClick={() => {
-                                setCarteActionId(null);
-                                setCarteActionMontant("");
-                              }}
-                              className="text-xs text-neutral-400 hover:text-neutral-600"
+                              onClick={() => setCarteHistoriqueOuvert((prev) => ({ ...prev, [c.id]: !prev[c.id] }))}
+                              className="mt-1 text-xs text-[#0F5C56] underline hover:no-underline"
                             >
-                              Annuler
+                              {historiqueOuvert ? "Masquer" : "Voir"} l&apos;historique ({historique.length})
                             </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              onClick={() => {
-                                setCarteActionId(c.id);
-                                setCarteActionMontant(String(c.montant_restant));
-                              }}
-                              className="rounded-md border border-[#eaeaea] px-2 py-1 text-xs font-medium text-[#171717] hover:bg-[#fafafa]"
-                            >
-                              Partiellement utilisée
-                            </button>
-                            <button
-                              onClick={() => marquerCarteCadeau(c, "Utilisée", 0)}
-                              className="rounded-md bg-[#5C2A1D] px-2 py-1 text-xs font-medium text-white hover:opacity-90"
-                            >
-                              Utilisée
-                            </button>
-                          </>
+                          )}
+                          {historiqueOuvert && (
+                            <ul className="mt-2 space-y-1 border-l-2 border-[#eaeaea] pl-3">
+                              {historique.map((u) => (
+                                <li key={u.id} className="text-xs text-neutral-500">
+                                  -{u.montant}€ par {u.cree_par || "quelqu'un de l'équipe"} le{" "}
+                                  {new Date(u.created_at).toLocaleDateString("fr-FR")}
+                                  {u.note && ` — ${u.note}`}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                        {c.statut !== "Utilisée" && (
+                          <div className="flex items-center gap-2">
+                            {carteDeductionId === c.id ? (
+                              <>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  placeholder="Montant à déduire"
+                                  value={carteDeductionMontant}
+                                  onChange={(e) => setCarteDeductionMontant(e.target.value)}
+                                  className="w-32 rounded-md border border-neutral-300 px-2 py-1 text-xs focus:border-[#171717] focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Note (optionnel)"
+                                  value={carteDeductionNote}
+                                  onChange={(e) => setCarteDeductionNote(e.target.value)}
+                                  className="w-36 rounded-md border border-neutral-300 px-2 py-1 text-xs focus:border-[#171717] focus:outline-none"
+                                />
+                                <button
+                                  onClick={() => deduireCarteCadeau(c, Number(carteDeductionMontant) || 0, carteDeductionNote)}
+                                  className="rounded-md bg-[#5C2A1D] px-2 py-1 text-xs font-medium text-white hover:opacity-90"
+                                >
+                                  Déduire
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setCarteDeductionId(null);
+                                    setCarteDeductionMontant("");
+                                    setCarteDeductionNote("");
+                                  }}
+                                  className="text-xs text-neutral-400 hover:text-neutral-600"
+                                >
+                                  Annuler
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                onClick={() => {
+                                  setCarteDeductionId(c.id);
+                                  setCarteDeductionMontant(String(c.montant_restant));
+                                }}
+                                className="rounded-md border border-[#eaeaea] px-2 py-1 text-xs font-medium text-[#171717] hover:bg-[#fafafa]"
+                              >
+                                Déduire un montant
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 

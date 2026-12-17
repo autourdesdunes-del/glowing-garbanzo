@@ -920,7 +920,13 @@ export default function SuivisView({
                   );
                   const acompteWarning = acompteWaitingWarning(client, r, clientReservations, resaOptions, resaTarifs);
                   const montantRestant = soldeRestantFor(client);
-                  const clientMsg = pickupClientMessage(r, client, montantRestant, catalogue);
+                  const clientMsg = pickupClientMessage(
+                    r,
+                    client,
+                    montantRestant,
+                    catalogue,
+                    resaOptions[r.id] || []
+                  );
                   // Même repli par nom que pickupClientMessage (voir suivisFormat.ts) :
                   // sans ça, le bouton flyer restait invisible pour les réservations
                   // non reliées au catalogue (catalogue_item_id vide).

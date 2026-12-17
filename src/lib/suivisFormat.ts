@@ -1,4 +1,4 @@
-import { CatalogueItem, Client, Reservation } from "@/lib/types";
+import { CatalogueItem, Client, Reservation, ReservationOption } from "@/lib/types";
 import { hideMoment, isMontgolfiereActivity } from "@/lib/resa";
 import { TRANSFERT_PHONE } from "@/lib/constants";
 
@@ -83,11 +83,21 @@ function transfertTrajet(nomActivite: string): string | null {
   return null;
 }
 
+// Parachute ascensionnel (activité dédiée, ex. "Parachute ascensionnel") ou
+// speedboat avec l'option "Parachute" cochée — le nombre de participants
+// n'est connu qu'une fois sur place, contrairement aux autres activités où
+// l'horaire de pick-up suffit (demande de Mélanie, 2026-12-17).
+export function isParachuteActivity(nom: string, options: ReservationOption[]) {
+  if ((nom || "").toLowerCase().includes("parachute")) return true;
+  return options.some((o) => o.nom === "Parachute");
+}
+
 export function pickupClientMessage(
   r: Reservation,
   client: Client,
   montantRestant: number,
-  catalogue: CatalogueItem[]
+  catalogue: CatalogueItem[],
+  options: ReservationOption[] = []
 ) {
   const prenom = firstNameOf(client.nom) || "—";
   // Repli par nom exact quand la réservation n'est pas reliée au catalogue
@@ -129,12 +139,17 @@ export function pickupClientMessage(
   const cniLigne = isMontgolfiereActivity(r.nom_activite || "")
     ? "🪪 Pensez à emporter avec vous votre carte d'identité ou votre passeport, obligatoire pour l'embarquement en montgolfière."
     : "";
+  const parachuteLigne = isParachuteActivity(r.nom_activite || "", options)
+    ? "Pour le parachute, prévoyez 30 min à 1 h d'attente sur place avant votre vol : le nombre de participants ne peut pas être connu à l'avance."
+    : "";
   // Point de RDV volontairement pas "devant la réception" tout court (trop
   // ambigu, lu comme "à l'intérieur") ni juste "à l'extérieur de l'hôtel"
   // (les clients s'arrêtaient alors à la barrière d'entrée du site, ~100m
   // avant le bâtiment) — "côté réception" les fait avancer jusqu'au
   // bâtiment tout en restant dehors (Mélanie, 2026-10-05).
   const transfertLigne = `⚠️ Pour toute demande au moment du transfert, merci de contacter uniquement ce numéro, qui gère directement votre transfert : ${TRANSFERT_PHONE}. Il est en contact direct avec votre chauffeur et pourra répondre à votre demande. L'agence reste ouverte tous les jours de 9h30 à 21h pour répondre à toutes vos autres questions si nécessaire.`;
-  const corps = [introLigne, aPrevoirLigne, cniLigne, paiementLigne, transfertLigne].filter(Boolean);
+  const corps = [introLigne, parachuteLigne, aPrevoirLigne, cniLigne, paiementLigne, transfertLigne].filter(
+    Boolean
+  );
   return `Bonjour ${prenom},\n\n${corps.join("\n\n")}\nMerci ☀️`;
 }

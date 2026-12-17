@@ -1,7 +1,7 @@
 import { randomBytes } from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CarteCadeau } from "@/lib/types";
-import { sendBuyerConfirmationEmail, sendRecipientGiftEmail } from "@/lib/cartesCadeaux/send";
+import { sendBuyerConfirmationEmail, sendRecipientGiftEmail, sendAgencyNotificationEmail } from "@/lib/cartesCadeaux/send";
 
 // Reçoit une notification à chaque carte cadeau vendue sur le site vitrine
 // (carte-cadeau/, paiement PayPal réel capturé côté WordPress). Appelé par
@@ -13,27 +13,54 @@ import { sendBuyerConfirmationEmail, sendRecipientGiftEmail } from "@/lib/cartes
 // tout de suite si "envoyer maintenant" a été choisi, sinon le cron
 // /api/cron/cartes-cadeaux-envoi s'en charge à la date demandée) — demande
 // de Mélanie, 2026-12-09.
+//
+// CORS : cet appel part du navigateur du client (fetch() depuis la page
+// WordPress), pas d'un serveur à serveur — bug bloquant trouve le
+// 2026-12-18 (un vrai paiement PayPal capture, mais aucune carte creee,
+// aucun e-mail envoye). Sans en-tetes CORS, le navigateur bloque
+// silencieusement l'appel au preflight OPTIONS (echec jamais visible car
+// sendCarteCadeauWebhook() avale l'erreur avec un .catch(()=>{}) vide cote
+// page). Ajouter ici toute origine qui appelle ce webhook depuis un
+// navigateur (le site vitrine, le jour ou il vendra la carte lui aussi).
+const ALLOWED_ORIGINS = new Set(["https://www.autourdesduneshurghada.com", "https://autourdesduneshurghada.com"]);
+
+function corsHeaders(origin: string | null): HeadersInit {
+  if (!origin || !ALLOWED_ORIGINS.has(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+  };
+}
+
+export async function OPTIONS(request: Request) {
+  const origin = request.headers.get("origin");
+  return new Response(null, { status: 204, headers: corsHeaders(origin) });
+}
+
 export async function POST(request: Request) {
+  const origin = request.headers.get("origin");
+  const cors = corsHeaders(origin);
   const url = new URL(request.url);
   const token = url.searchParams.get("token");
   const expected = process.env.CARTES_CADEAUX_WEBHOOK_SECRET;
 
   if (!expected || token !== expected) {
-    return new Response("Unauthorized", { status: 401 });
+    return new Response("Unauthorized", { status: 401, headers: cors });
   }
 
   let payload: Record<string, unknown> = {};
   try {
     payload = await request.json();
   } catch {
-    return new Response("Bad request", { status: 400 });
+    return new Response("Bad request", { status: 400, headers: cors });
   }
 
   const code = String(payload.code || "").trim();
   const orderId = String(payload.orderId || "").trim();
   const montant = Number(payload.montant) || 0;
   if (!code || !orderId || !montant) {
-    return new Response("Missing fields", { status: 400 });
+    return new Response("Missing fields", { status: 400, headers: cors });
   }
 
   // "moi_meme" (nouveau, demande de Melanie le 2026-12-17 pour Noel) : le
@@ -76,7 +103,7 @@ export async function POST(request: Request) {
     .single();
 
   if (error || !carte) {
-    return new Response(error?.message || "Erreur", { status: 500 });
+    return new Response(error?.message || "Erreur", { status: 500, headers: cors });
   }
 
   const carteCadeau = carte as CarteCadeau;
@@ -84,6 +111,10 @@ export async function POST(request: Request) {
   if (envoiImmediat) {
     await sendRecipientGiftEmail(carteCadeau);
   }
+  // Notification interne — l'agence n'etait prevenue de rien avant, demande
+  // de Mélanie, 2026-12-18. Au meilleur effort : une erreur ici ne doit pas
+  // faire echouer l'achat ni les e-mails deja envoyes au client.
+  await sendAgencyNotificationEmail(carteCadeau);
 
-  return new Response("ok", { status: 200 });
+  return new Response("ok", { status: 200, headers: cors });
 }

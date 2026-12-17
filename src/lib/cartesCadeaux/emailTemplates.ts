@@ -21,7 +21,7 @@ const THEME_CSS: Record<string, { skyFrom: string; skyTo: string; label: string 
 function euros(n: number) {
   return `${n} €`;
 }
-function fmtDateFr(dateStr: string | null) {
+export function fmtDateFr(dateStr: string | null) {
   if (!dateStr) return "--";
   // created_at vient de Supabase en timestamp complet ("...T10:36:11+00:00") ;
   // date_expiration est une simple date ("YYYY-MM-DD") qui a besoin du suffixe

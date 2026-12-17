@@ -451,6 +451,10 @@ export function repartirAgesEnfants(item: CatalogueItem, ages: number[]): Repart
   const bebeRangeBrut = !bebeInterditRange ? parseTrancheAge(bebeAgeTexte) : null;
   const bebeRange = bebeRangeBrut && bebeRangeBrut.max < 900 ? bebeRangeBrut : null;
   const enfantRange = item.pu_enfant > 0 ? parseTrancheAge(enfantAgeTexte) : null;
+  // Tranche libre pour pu_enfant_3ans (demande de Mélanie, 2026-12-18) — ex.
+  // "3 à 4 ans" sur Assouan en avion. Vide : repli sur l'ancien comportement
+  // ci-dessous ("3 ans ou moins, hors tranche bébé").
+  const enfant3Range = item.pu_enfant_3ans > 0 ? parseTrancheAge(item.pu_enfant_3ans_age) : null;
   const compteurs: Record<"enfant_3ans" | "bebe" | "enfant", number> = { enfant_3ans: 0, bebe: 0, enfant: 0 };
   const agesInterdits: number[] = [];
   let commeAdulte = 0;
@@ -461,12 +465,14 @@ export function repartirAgesEnfants(item: CatalogueItem, ages: number[]): Repart
       agesInterdits.push(age);
     } else if (bebeRange && age >= bebeRange.min && age <= bebeRange.max) {
       compteurs.bebe += 1;
-    } else if (item.pu_enfant_3ans > 0 && !enfantRange && age <= 3) {
-      // Pas de champ "_age" pour pu_enfant_3ans (n'existe pas sur le
-      // catalogue) — seul repli raisonnable : un enfant de 3 ans ou moins
-      // qui ne matche pas déjà la tranche bébé.
+    } else if (enfant3Range && age >= enfant3Range.min && age <= enfant3Range.max) {
       compteurs.enfant_3ans += 1;
-    } else if (enfantRange && (age < enfantRange.min || age > enfantRange.max) && item.pu_enfant_3ans > 0 && age <= 3) {
+    } else if (!enfant3Range && item.pu_enfant_3ans > 0 && !enfantRange && age <= 3) {
+      // Pas de tranche libre renseignée (pu_enfant_3ans_age vide) — repli
+      // historique : un enfant de 3 ans ou moins qui ne matche pas déjà la
+      // tranche bébé.
+      compteurs.enfant_3ans += 1;
+    } else if (!enfant3Range && enfantRange && (age < enfantRange.min || age > enfantRange.max) && item.pu_enfant_3ans > 0 && age <= 3) {
       compteurs.enfant_3ans += 1;
     } else if (item.pu_enfant > 0) {
       compteurs.enfant += 1;
@@ -480,7 +486,12 @@ export function repartirAgesEnfants(item: CatalogueItem, ages: number[]): Repart
   const tranches: RepartitionLigne[] = [];
   if (compteurs.bebe > 0) tranches.push({ tranche: "bebe", label: bebeAgeTexte || "Bébé", pu: item.pu_bebe, nb: compteurs.bebe });
   if (compteurs.enfant_3ans > 0)
-    tranches.push({ tranche: "enfant_3ans", label: "Enfant 3 ans", pu: item.pu_enfant_3ans, nb: compteurs.enfant_3ans });
+    tranches.push({
+      tranche: "enfant_3ans",
+      label: item.pu_enfant_3ans_age ? `Enfant ${item.pu_enfant_3ans_age}` : "Enfant 3 ans",
+      pu: item.pu_enfant_3ans,
+      nb: compteurs.enfant_3ans,
+    });
   if (compteurs.enfant > 0)
     tranches.push({ tranche: "enfant", label: enfantAgeTexte || "Enfant", pu: item.pu_enfant, nb: compteurs.enfant });
   return { tranches, agesInterdits, commeAdulte };

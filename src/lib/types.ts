@@ -37,6 +37,10 @@ export type CatalogueItem = {
   pu_bebe: number;
   pu_accompagnateur: number;
   pu_enfant_3ans: number;
+  // Tranche d'âge libre pour pu_enfant_3ans (demande de Mélanie,
+  // 2026-12-18) — vide = repli sur le libellé par défaut ("2-3 ans",
+  // ou "4-7 ans" pour les montgolfières), voir CataloguePrimitives.tsx.
+  pu_enfant_3ans_age: string;
   pu_adulte_age: string;
   pu_enfant_age: string;
   pu_bebe_age: string;

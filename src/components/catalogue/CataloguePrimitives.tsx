@@ -47,7 +47,11 @@ export function PriceSummary({ a }: { a: CatalogueItem }) {
         </span>
       )}
       {!!a.pu_enfant_3ans &&
-        (isMontgolfiereActivity(a) ? (
+        (a.pu_enfant_3ans_age ? (
+          <span>
+            Enfant {a.pu_enfant_3ans_age} {euros(a.pu_enfant_3ans)}€
+          </span>
+        ) : isMontgolfiereActivity(a) ? (
           <span>4 à 7 ans (visites, sans montgolfière) {euros(a.pu_enfant_3ans)}€</span>
         ) : (
           <span>Enfant 2-3 ans {euros(a.pu_enfant_3ans)}€</span>

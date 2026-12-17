@@ -739,12 +739,26 @@ export default function CatalogueView({
                           : "PU enfant 2-3 ans (€)"
                       }
                     >
-                      <input
-                        type="number"
-                        value={a.pu_enfant_3ans}
-                        onChange={(e) => onUpdate(a.id, { pu_enfant_3ans: Number(e.target.value) })}
-                        className="input w-20"
-                      />
+                      <div className="flex gap-2">
+                        <input
+                          type="number"
+                          value={a.pu_enfant_3ans}
+                          onChange={(e) =>
+                            onUpdate(a.id, { pu_enfant_3ans: Number(e.target.value) })
+                          }
+                          className="input w-20"
+                        />
+                        <input
+                          value={a.pu_enfant_3ans_age}
+                          onChange={(e) =>
+                            onUpdate(a.id, { pu_enfant_3ans_age: e.target.value })
+                          }
+                          className="input min-w-[120px] flex-1"
+                          placeholder={
+                            isMontgolfiereActivity(a) ? "ex. 4 à 7 ans" : "ex. 2 à 3 ans"
+                          }
+                        />
+                      </div>
                       {isMontgolfiereActivity(a) && (
                         <p className="mt-1 text-xs font-medium text-[#0F5C56]">
                           ℹ️ Les 0-3 ans ne paient rien et ne montent pas ; les 4-7 ans ne montent
@@ -2235,7 +2249,11 @@ export default function CatalogueView({
                             </RowIcon>
                             <div className="min-w-0 flex-1">
                               <p className="text-sm text-neutral-700">
-                                {isMontgolfiereActivity(a) ? "4 à 7 ans" : "Enfant 2-3 ans"}
+                                {a.pu_enfant_3ans_age
+                                  ? `Enfant ${a.pu_enfant_3ans_age}`
+                                  : isMontgolfiereActivity(a)
+                                    ? "4 à 7 ans"
+                                    : "Enfant 2-3 ans"}
                               </p>
                               {isMontgolfiereActivity(a) && (
                                 <p className="text-[11px] font-medium text-red-600">

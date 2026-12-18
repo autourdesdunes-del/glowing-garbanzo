@@ -925,8 +925,22 @@ export function activitePaiementWarning(
   // deuxième "solde" par activité. Les étapes de paiement libres (acompte
   // → solde) réduisent ce même montant restant, pour la même raison.
   const etapesSum = etapes.reduce((s, e) => s + (Number(e.montant) || 0), 0);
+  // Une tranche prévue sur une AUTRE activité (voir prevuIci tout en haut)
+  // est de l'argent déjà "réservé" ailleurs dans le séjour, pas encore
+  // payé mais déjà affiché sur sa propre carte — sans la soustraire ici,
+  // le rappel générique affiché sur l'activité de collecte du solde
+  // double-compte cet argent (vécu : dossier Aurélie Priem, 115€ de
+  // tranche plongée encore inclus dans le total affiché au Caire, demande
+  // de Mélanie, 2026-12-18).
+  const tranchesPrevuesAilleurs = paiementsPrevus
+    .filter((p) => p.statut === "en_attente" && p.activite_id !== r.id)
+    .reduce((s, p) => s + (Number(p.montant) || 0), 0);
   const amount = Math.max(
-    totalSejour - acompte - etapesSum - avoirUtiliseTotal(reservationsActives(reservations)),
+    totalSejour -
+      acompte -
+      etapesSum -
+      avoirUtiliseTotal(reservationsActives(reservations)) -
+      tranchesPrevuesAilleurs,
     0
   );
   return { amount, devise: "€" };

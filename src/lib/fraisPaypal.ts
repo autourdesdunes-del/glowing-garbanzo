@@ -50,9 +50,10 @@ export function fraisOffertsDuMois(paiements: PaypalPaiement[], mois: string): n
 
 /** Note portée par la ligne d'étape, pour que l'historique se relise seul. */
 export function noteFraisOfferts(p: PaypalPaiement): string {
-  return `Frais PayPal pris en charge par l'agence — ${montantFrais(p)} € retenus sur les ${
-    Number(p.montant) || 0
-  } € envoyés`;
+  const eur = (n: number) => (Number(n) || 0).toLocaleString("fr-FR");
+  return `Frais PayPal pris en charge par l'agence — ${eur(montantFrais(p))} € retenus sur les ${eur(
+    p.montant
+  )} € envoyés`;
 }
 
 // Écriture en base, partagée par les deux endroits qui offrent les frais :

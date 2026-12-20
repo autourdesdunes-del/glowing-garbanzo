@@ -591,6 +591,10 @@ export type PaiementEtape = {
   // EGP" (montant ci-dessus reste toujours l'équivalent €) — 0 sinon, utile
   // pour vérifier la caisse Égypte sans recalculer à partir d'un taux.
   montant_egp: number;
+  // Paiement PayPal à l'origine de cette ligne, pour les frais offerts
+  // (migration 0237) — permet d'annuler le geste sans deviner quelle
+  // ligne correspond. null pour toutes les autres étapes.
+  paypal_paiement_id?: string | null;
   created_at: string;
 };
 
@@ -1266,6 +1270,10 @@ export type PaypalPaiement = {
   devise: string;
   frais: number;
   montant_net: number;
+  // Part des frais PayPal prise en charge par l'agence (migration 0237).
+  // 0 = frais à la charge de la cliente, comme avant. Jamais recalculé à
+  // l'affichage : c'est la trace du geste, et ce qu'il coûte à l'agence.
+  frais_offerts: number;
   entre_proches: boolean | null;
   payeur_nom: string;
   payeur_email: string;

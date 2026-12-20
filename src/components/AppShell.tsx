@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { montantFrais, offrirFraisPaypalDb } from "@/lib/fraisPaypal";
 import { fetchAllRows } from "@/lib/supabase/fetchAll";
 import {
   AcompteAlerte,
@@ -1770,10 +1771,27 @@ function AppShellInner({
     patch: Partial<Client>;
   } | null>(null);
 
+  // Enregistre les frais PayPal pris en charge par l'agence : la trace sur
+  // le paiement (pour le total du mois) et la ligne d'étape qui les fait
+  // compter comme réglés partout — fiche client, badges d'activité, bloc
+  // équipe Égypte, documents (voir lib/fraisPaypal.ts).
+  const offrirFraisPaypal = async (paiement: PaypalPaiement, clientId: string) => {
+    const etape = await offrirFraisPaypalDb(supabase, paiement, clientId);
+    if (!etape) {
+      toast("Les frais n'ont pas pu être enregistrés comme offerts.");
+      return;
+    }
+    setAllPaiementsEtapes((prev) => [...prev, etape]);
+    setPaypalPaiements((prev) =>
+      prev.map((p) => (p.id === paiement.id ? { ...p, frais_offerts: montantFrais(paiement) } : p))
+    );
+  };
+
   const rattacherPaypalPaiement = async (
     paiementId: string,
     clientId: string,
-    type: "acompte" | "etape" | "solde" | "reprise"
+    type: "acompte" | "etape" | "solde" | "reprise",
+    fraisOfferts = false
   ) => {
     const paiement = paypalPaiements.find((p) => p.id === paiementId);
     if (!paiement) return;
@@ -1816,6 +1834,11 @@ function AppShellInner({
       toast("Échec du rattachement du paiement PayPal.");
       return;
     }
+
+    // Avant le reste : l'agence prend les frais à sa charge. La ligne créée
+    // ici compte comme réglée dans tous les calculs de reste à payer, donc
+    // le séjour ne reste pas débiteur de la différence.
+    if (fraisOfferts) await offrirFraisPaypal(paiement, clientId);
 
     if (type === "acompte") {
       // Le paiement PayPal connaît déjà le montant brut envoyé (montant) et

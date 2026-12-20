@@ -25,6 +25,7 @@ import { addDays, localDateStr } from "@/lib/dates";
 import { fmtDateLong } from "@/lib/planningViewFormat";
 import { deaccent } from "@/lib/deaccent";
 import { hotelDuRdv } from "@/lib/hotelHelp";
+import { fraisOffertsDuMois } from "@/lib/fraisPaypal";
 import {
   BADGE_TERMINAL_CB,
   estPaiementCb,
@@ -181,7 +182,10 @@ export default function SuivisView({
   onRattacherPaiement: (
     paiementId: string,
     clientId: string,
-    type: "acompte" | "etape" | "solde" | "reprise"
+    type: "acompte" | "etape" | "solde" | "reprise",
+    // true = l'agence prend les frais PayPal à sa charge (voir
+    // lib/fraisPaypal.ts). Toujours false quand il n'y a pas de frais.
+    fraisOfferts: boolean
   ) => void;
   onMasquerPaiement?: (paiementId: string) => void;
   profiles: Profile[];
@@ -2561,6 +2565,36 @@ export default function SuivisView({
               Reçus automatiquement dès qu&apos;un client paie sur le compte PayPal de l&apos;agence.
               Rattacher un paiement remplit directement l&apos;acompte du dossier.
             </p>
+            {/* Ce que les frais PayPal coûtent à l'agence : le geste est
+                invisible une fois le dossier réglé, donc il se totalise
+                ici, là où l'équipe traite les paiements (demande de
+                Mélanie, 2026-12-20). */}
+            {(() => {
+              const moisCourant = todayStr.slice(0, 7);
+              const d = new Date(`${moisCourant}-01T12:00:00`);
+              d.setMonth(d.getMonth() - 1);
+              const moisPrecedent = d.toISOString().slice(0, 7);
+              const totalMois = fraisOffertsDuMois(paypalPaiements, moisCourant);
+              const totalPrecedent = fraisOffertsDuMois(paypalPaiements, moisPrecedent);
+              const nbMois = paypalPaiements.filter(
+                (p) =>
+                  Number(p.frais_offerts) > 0 &&
+                  (p.paypal_recu_le || "").slice(0, 7) === moisCourant
+              ).length;
+              if (totalMois === 0 && totalPrecedent === 0) return null;
+              return (
+                <div className="mb-3 rounded-md border border-[#0F5C56]/30 bg-[#0F5C56]/5 px-3 py-2 text-sm text-[#0F5C56]">
+                  <span className="font-medium">
+                    Frais PayPal offerts ce mois-ci : {euros(totalMois)} €
+                  </span>
+                  <span className="text-xs">
+                    {" "}
+                    ({nbMois} paiement{nbMois > 1 ? "s" : ""}
+                    {totalPrecedent > 0 ? ` · mois précédent : ${euros(totalPrecedent)} €` : ""})
+                  </span>
+                </div>
+              );
+            })()}
             {paypalPaiements.filter((p) => !p.rattache_client_id && !p.masque).length === 0 ? (
               <div className="text-sm text-neutral-400">Aucun paiement en attente de rattachement.</div>
             ) : (
@@ -2572,7 +2606,9 @@ export default function SuivisView({
                       key={p.id}
                       paiement={p}
                       clients={clients}
-                      onRattacher={(clientId, type) => onRattacherPaiement(p.id, clientId, type)}
+                      onRattacher={(clientId, type, fraisOfferts) =>
+                        onRattacherPaiement(p.id, clientId, type, fraisOfferts)
+                      }
                       onIgnorer={onMasquerPaiement ? () => onMasquerPaiement(p.id) : undefined}
                     />
                   ))}

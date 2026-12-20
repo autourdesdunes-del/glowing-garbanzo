@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Client, PaypalPaiement } from "@/lib/types";
 import { paypalRappelDueKey } from "@/lib/paypalRappel";
 import { deaccent } from "@/lib/deaccent";
+import { montantFrais, peutOffrirFrais } from "@/lib/fraisPaypal";
 
 function euros(n: number) {
   return (Number(n) || 0).toLocaleString("fr-FR");
@@ -21,7 +22,12 @@ export default function PaypalPaiementRappel({
 }: {
   paypalPaiements: PaypalPaiement[];
   clients: Client[];
-  onRattacher: (paiementId: string, clientId: string, type: "acompte" | "etape" | "solde" | "reprise") => void;
+  onRattacher: (
+    paiementId: string,
+    clientId: string,
+    type: "acompte" | "etape" | "solde" | "reprise",
+    fraisOfferts: boolean
+  ) => void;
 }) {
   const [alert, setAlert] = useState<{ p: PaypalPaiement; key: string } | null>(null);
   const [query, setQuery] = useState("");
@@ -30,6 +36,12 @@ export default function PaypalPaiementRappel({
   // l'employée de trancher une fois le client identifié, plutôt que de
   // toujours le compter comme acompte.
   const [clientChoisi, setClientChoisi] = useState<Client | null>(null);
+  // Même question que dans Suivis > Paiements PayPal : des frais prélevés
+  // doivent être arbitrés avant d'enregistrer, sinon la différence reste
+  // due au séjour (voir lib/fraisPaypal.ts).
+  const [typeEnAttente, setTypeEnAttente] = useState<
+    "acompte" | "etape" | "solde" | "reprise" | null
+  >(null);
 
   useEffect(() => {
     const check = () => {
@@ -62,10 +74,20 @@ export default function PaypalPaiementRappel({
 
   const rattacher = (type: "acompte" | "etape" | "solde" | "reprise") => {
     if (!clientChoisi) return;
-    onRattacher(p.id, clientChoisi.id, type);
+    if (peutOffrirFrais(p)) {
+      setTypeEnAttente(type);
+      return;
+    }
+    valider(type, false);
+  };
+
+  const valider = (type: "acompte" | "etape" | "solde" | "reprise", fraisOfferts: boolean) => {
+    if (!clientChoisi) return;
+    onRattacher(p.id, clientChoisi.id, type, fraisOfferts);
     setAlert(null);
     setQuery("");
     setClientChoisi(null);
+    setTypeEnAttente(null);
   };
 
   const matches =
@@ -128,6 +150,34 @@ export default function PaypalPaiementRappel({
                 ))}
               </div>
             )}
+          </div>
+        ) : typeEnAttente ? (
+          <div className="mt-3">
+            <p className="text-sm text-neutral-600">
+              PayPal a prélevé <strong>{euros(montantFrais(p))} €</strong> de frais (
+              {euros(p.montant)} € envoyés, {euros(p.montant_net)} € reçus). Qui les prend à sa
+              charge ?
+            </p>
+            <div className="mt-2 flex flex-col gap-1.5">
+              <button
+                onClick={() => valider(typeEnAttente, true)}
+                className="rounded-md border border-[#0F5C56] bg-[#0F5C56]/10 px-3 py-2 text-left text-sm font-medium text-[#0F5C56] hover:bg-[#0F5C56]/20"
+              >
+                Frais offerts par l&apos;agence
+              </button>
+              <button
+                onClick={() => valider(typeEnAttente, false)}
+                className="rounded-md border border-neutral-300 px-3 py-2 text-left text-sm hover:bg-[#fafafa]"
+              >
+                Frais à la charge du client
+              </button>
+            </div>
+            <button
+              onClick={() => setTypeEnAttente(null)}
+              className="mt-2 text-xs text-neutral-400 hover:underline"
+            >
+              ‹ Retour
+            </button>
           </div>
         ) : (
           <div className="mt-3">

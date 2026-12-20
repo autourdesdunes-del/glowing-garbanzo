@@ -54,6 +54,12 @@ import {
 import MontantCommuniqueAlertModal from "@/components/MontantCommuniqueAlertModal";
 import { getCurrentUserNom } from "@/lib/currentUser";
 import { todayStr } from "@/lib/dates";
+import {
+  MODE_FRAIS_OFFERTS,
+  annulerFraisPaypalDb,
+  montantFrais,
+  offrirFraisPaypalDb,
+} from "@/lib/fraisPaypal";
 import { infosManquantesAuto } from "@/lib/infosManquantes";
 import {
   ActivitesStep,
@@ -523,6 +529,36 @@ export default function ClientDetail({
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client.id]);
+
+  // Frais PayPal pris en charge par l'agence, depuis la fenêtre Paiements
+  // d'un dossier déjà rattaché (voir lib/fraisPaypal.ts). Même écriture
+  // que lors du rattachement : une ligne d'étape pour que le reste à payer
+  // en tienne compte, plus la trace sur le paiement pour le total du mois.
+  const offrirFraisPaypal = async (paiement: PaypalPaiement) => {
+    const etape = await offrirFraisPaypalDb(supabase, paiement, client.id);
+    if (!etape) {
+      toast("Les frais n'ont pas pu être enregistrés comme offerts.");
+      return;
+    }
+    setPaiementsEtapes((prev) => [...prev, etape]);
+    setPaypalPaiementsClient((prev) =>
+      prev.map((p) => (p.id === paiement.id ? { ...p, frais_offerts: montantFrais(paiement) } : p))
+    );
+  };
+
+  const annulerFraisPaypal = async (paiement: PaypalPaiement) => {
+    const ok = await annulerFraisPaypalDb(supabase, paiement);
+    if (!ok) {
+      toast("Impossible d'annuler les frais offerts.");
+      return;
+    }
+    setPaiementsEtapes((prev) =>
+      prev.filter((e) => !(e.paypal_paiement_id === paiement.id && e.mode === MODE_FRAIS_OFFERTS))
+    );
+    setPaypalPaiementsClient((prev) =>
+      prev.map((p) => (p.id === paiement.id ? { ...p, frais_offerts: 0 } : p))
+    );
+  };
 
   const addPaiementEtape = async (
     montant: number,
@@ -2335,6 +2371,8 @@ export default function ClientDetail({
               onAcompteAlerte={handleAcompteAlerte}
               onAdjustAvoir={adjustAvoirOnReservation}
               paypalPaiements={paypalPaiementsClient}
+              onOffrirFraisPaypal={offrirFraisPaypal}
+              onAnnulerFraisPaypal={annulerFraisPaypal}
               paiementsPrevus={paiementsPrevus}
               onAddPaiementPrevu={addPaiementPrevu}
               onMarquerPaiementPrevuRegle={marquerPaiementPrevuRegle}

@@ -51,6 +51,7 @@ import {
 } from "@/lib/resa";
 import { infosManquantesAuto } from "@/lib/infosManquantes";
 import { matchHotel, hotelDisplayForEgypt, hotelsEgyptLines, hotelDuRdv } from "@/lib/hotelHelp";
+import { estEtapeFraisOfferts, peutOffrirFrais, montantFrais } from "@/lib/fraisPaypal";
 import {
   BADGE_TERMINAL_CB,
   estPaiementCb,
@@ -1312,11 +1313,17 @@ export function PaiementsStep({
   onAddPaiementPrevu = async () => {},
   onMarquerPaiementPrevuRegle = async () => {},
   onSupprimerPaiementPrevu = () => {},
+  onOffrirFraisPaypal,
+  onAnnulerFraisPaypal,
 }: StepProps & {
   reservations: Reservation[];
   // Étapes du circuit multi-hôtels, pour afficher sur le RDV paiement
   // l'hôtel du jour plutôt qu'un client.hotel vide.
   clientHotels?: ClientHotel[];
+  // Frais PayPal pris en charge par l'agence sur un paiement déjà
+  // rattaché, et le retour en arrière (voir lib/fraisPaypal.ts).
+  onOffrirFraisPaypal?: (paiement: PaypalPaiement) => void | Promise<void>;
+  onAnnulerFraisPaypal?: (paiement: PaypalPaiement) => void | Promise<void>;
   resaOptions: Record<string, ReservationOption[]>;
   resaTarifs: Record<string, ReservationTarif[]>;
   onUpdateReservation: (id: string, patch: Partial<Reservation>) => void;
@@ -1714,6 +1721,9 @@ export function PaiementsStep({
     // pas supprimable séparément — elle suit le solde auquel elle est
     // attachée.
     horsCa?: boolean;
+    // Frais PayPal pris en charge par l'agence : de l'argent que la
+    // cliente ne doit plus, mais que l'agence n'a jamais reçu.
+    offertParAgence?: boolean;
   };
   const paiementsChronologiques: PaiementLigne[] = [];
   if (client.acompte_paye) {
@@ -1734,9 +1744,17 @@ export function PaiementsStep({
     // réellement été reçu, ne doit pas fausser etapesSum/soldeRestant
     // ci-dessus) ; le montant réel concerné reste lisible dans la note.
     const estAnnulation = e.mode === "Annulation";
+    // Les frais pris en charge par l'agence ne sont pas un règlement reçu
+    // de la cliente : ils ont leur propre libellé et leur propre encadré,
+    // pour qu'on voie d'un coup d'œil ce que le geste a coûté.
+    const estFraisOfferts = estEtapeFraisOfferts(e);
     paiementsChronologiques.push({
       id: `etape-${e.id}`,
-      label: estAnnulation ? "Annulation de règlement" : `Étape — ${e.mode || "—"}`,
+      label: estFraisOfferts
+        ? "Frais PayPal offerts"
+        : estAnnulation
+          ? "Annulation de règlement"
+          : `Étape — ${e.mode || "—"}`,
       montant: Number(e.montant) || 0,
       // Pas seulement "Espèces EGP" : une étape mixte €+EGP (reprise ou
       // solde réglés en "Modes différents") porte elle aussi un montant_egp
@@ -1749,6 +1767,7 @@ export function PaiementsStep({
       note: e.note,
       activite: e.activite_nom,
       mode: e.mode,
+      offertParAgence: estFraisOfferts,
     });
   });
   // Si l'acompte + les étapes couvraient déjà tout le séjour au moment où le
@@ -2609,7 +2628,11 @@ export function PaiementsStep({
                 <div
                   key={ligne.id}
                   className={`rounded-md px-2.5 py-1.5 text-sm ${
-                    ligne.horsCa ? "border border-dashed border-amber-300 bg-amber-50" : "bg-[#fafafa]"
+                    ligne.horsCa
+                      ? "border border-dashed border-amber-300 bg-amber-50"
+                      : ligne.offertParAgence
+                        ? "border border-dashed border-[#0F5C56]/40 bg-[#0F5C56]/5"
+                        : "bg-[#fafafa]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -2662,6 +2685,40 @@ export function PaiementsStep({
                     <div className="mt-1 rounded-md bg-[#0F5C56]/10 px-2 py-1 text-xs text-[#0F5C56]">
                       Envoyé par {paypalMatch.payeur_nom || "un payeur non identifié"}
                       {paypalMatch.payeur_email ? ` — ${paypalMatch.payeur_email}` : ""}
+                    </div>
+                  )}
+                  {/* Paiement amputé des frais PayPal : le geste se prend
+                      (ou se reprend) directement sur la ligne concernée,
+                      sans repasser par Suivis. */}
+                  {paypalMatch && peutOffrirFrais(paypalMatch) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                      {Number(paypalMatch.frais_offerts) > 0 ? (
+                        <>
+                          <span className="rounded-full bg-[#0F5C56]/10 px-2 py-0.5 font-medium text-[#0F5C56]">
+                            Frais PayPal offerts : {euros(paypalMatch.frais_offerts)} €
+                          </span>
+                          {onAnnulerFraisPaypal && (
+                            <button
+                              type="button"
+                              onClick={() => onAnnulerFraisPaypal(paypalMatch)}
+                              className="text-neutral-400 underline hover:text-neutral-600"
+                            >
+                              Annuler
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        onOffrirFraisPaypal && (
+                          <button
+                            type="button"
+                            onClick={() => onOffrirFraisPaypal(paypalMatch)}
+                            title={`PayPal a retenu ${montantFrais(paypalMatch)} € sur ce paiement — les mettre à la charge de l'agence`}
+                            className="rounded-md border border-[#0F5C56]/40 px-2 py-0.5 font-medium text-[#0F5C56] hover:bg-[#0F5C56]/10"
+                          >
+                            Offrir les frais PayPal ({euros(montantFrais(paypalMatch))} €)
+                          </button>
+                        )
+                      )}
                     </div>
                   )}
                 </div>

@@ -12,6 +12,7 @@ import {
 import { todayStr } from "@/lib/dates";
 import { deaccent } from "@/lib/deaccent";
 import { hotelDuRdv } from "@/lib/hotelHelp";
+import { montantFrais, peutOffrirFrais } from "@/lib/fraisPaypal";
 import {
   BADGE_TERMINAL_CB,
   estPaiementCb,
@@ -784,7 +785,11 @@ export function PaypalPaiementRow({
 }: {
   paiement: PaypalPaiement;
   clients: Client[];
-  onRattacher: (clientId: string, type: "acompte" | "etape" | "solde" | "reprise") => void;
+  onRattacher: (
+    clientId: string,
+    type: "acompte" | "etape" | "solde" | "reprise",
+    fraisOfferts: boolean
+  ) => void;
   // Retire ce paiement de la liste sans le rattacher à un client (nettoyage
   // d'un arriéré ancien) — reste consultable dans l'historique, disparaît
   // juste de "à rattacher".
@@ -795,6 +800,11 @@ export function PaypalPaiementRow({
   // ça peut être un règlement en cours de séjour ou le solde ; l'employée
   // tranche une fois le client identifié.
   const [clientChoisi, setClientChoisi] = useState<Client | null>(null);
+  // Type choisi mais pas encore validé : on s'arrête pour demander qui
+  // prend les frais PayPal à sa charge (voir lib/fraisPaypal.ts).
+  const [typeEnAttente, setTypeEnAttente] = useState<
+    "acompte" | "etape" | "solde" | "reprise" | null
+  >(null);
   const matches =
     query.trim().length >= 2
       ? clients
@@ -802,11 +812,26 @@ export function PaypalPaiementRow({
           .slice(0, 6)
       : [];
 
+  const fraisAArbitrer = peutOffrirFrais(paiement);
+
   const rattacher = (type: "acompte" | "etape" | "solde" | "reprise") => {
     if (!clientChoisi) return;
-    onRattacher(clientChoisi.id, type);
+    // Des frais ont été prélevés : avant d'enregistrer, on demande si
+    // l'agence les prend à sa charge. Sans cette question, la différence
+    // restait due et ressortait en « 1,66 € to pay to activity ».
+    if (fraisAArbitrer) {
+      setTypeEnAttente(type);
+      return;
+    }
+    valider(type, false);
+  };
+
+  const valider = (type: "acompte" | "etape" | "solde" | "reprise", fraisOfferts: boolean) => {
+    if (!clientChoisi) return;
+    onRattacher(clientChoisi.id, type, fraisOfferts);
     setQuery("");
     setClientChoisi(null);
+    setTypeEnAttente(null);
   };
 
   // Un acompte/solde déjà RÉGLÉ ne doit jamais être écrasé — désactivé ici
@@ -882,6 +907,36 @@ export function PaypalPaiementRow({
         </div>
       ) : (
         <div className="mt-2">
+          {typeEnAttente ? (
+            <>
+              <p className="text-xs text-neutral-500">
+                PayPal a prélevé <strong>{euros(montantFrais(paiement))} €</strong> de frais (
+                {euros(paiement.montant)} € envoyés, {euros(paiement.montant_net)} € reçus). Qui les
+                prend à sa charge ?
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => valider(typeEnAttente, true)}
+                  className="rounded-md border border-[#0F5C56] bg-[#0F5C56]/10 px-2.5 py-1 text-xs font-medium text-[#0F5C56] hover:bg-[#0F5C56]/20"
+                >
+                  Frais offerts par l&apos;agence
+                </button>
+                <button
+                  onClick={() => valider(typeEnAttente, false)}
+                  className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-[#fafafa]"
+                >
+                  Frais à la charge du client
+                </button>
+                <button
+                  onClick={() => setTypeEnAttente(null)}
+                  className="px-1 text-xs text-neutral-400 hover:underline"
+                >
+                  ‹ Retour
+                </button>
+              </div>
+            </>
+          ) : (
+          <>
           <p className="text-xs text-neutral-500">
             Pour <strong>{clientChoisi.nom || "Sans nom"}</strong>, ce paiement correspond à :
           </p>
@@ -923,6 +978,8 @@ export function PaypalPaiementRow({
               ‹ Autre client
             </button>
           </div>
+          </>
+          )}
         </div>
       )}
     </div>

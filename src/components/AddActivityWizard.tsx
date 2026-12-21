@@ -35,7 +35,10 @@ import {
   isCaireAeroportTransfert,
   isPlongee,
   isCroisiere,
+  estCircuitMerRouge,
   noTaxeTransfert,
+  sortiesTaxees,
+  SORTIES_HURGHADA_DU_CIRCUIT,
   VILLES_SANS_TAXE_TRANSFERT,
   isDiscouragedBusActivity,
   dureeJoursActivite,
@@ -346,9 +349,14 @@ export default function AddActivityWizard({
   // taxe de transfert n'était jamais suggérée/signalée manquante pour une
   // activité au Caire, à Louxor... Recalcule depuis l'étape du circuit
   // active à LA DATE de cette activité précise dès qu'elle est connue.
+  // Un circuit commence au Caire et se termine par trois sorties à
+  // Hurghada : c'est l'hôtel de la DERNIÈRE date qui porte la taxe, pas
+  // celui du premier jour (qui est au Caire, donc jamais taxé).
+  const dateHotelEffective =
+    r && estCircuitMerRouge(r.nom_activite) ? r.date_fin || r.date_debut : r?.date_debut;
   const hotelNomEffectif =
-    clientHotels && clientHotels.length > 0 && r?.date_debut
-      ? hotelNomPourActivite(clientHotels, r.date_debut, client.hotel)
+    clientHotels && clientHotels.length > 0 && dateHotelEffective
+      ? hotelNomPourActivite(clientHotels, dateHotelEffective, client.hotel)
       : client.hotel;
   // hotelsRef est parfois passé vide ([]) plutôt qu'omis (QuickAddClient,
   // GuidedActivityModal) — un tableau vide reste "truthy" en JS, donc un
@@ -497,7 +505,10 @@ export default function AddActivityWizard({
     const { nbAd, nbEnf } = participantsFor(r, client);
     const taxe = matchTransfertTaxe(taxesRef ?? [], hotelVilleEffectif, nbAd, nbEnf);
     if (taxe.type === "montant" && taxe.montant > 0) {
-      onUpdateReservation(r.id, { transfert_montant: taxe.montant });
+      // Un circuit porte trois sorties au départ de Hurghada, donc trois
+      // fois la taxe de la zone (voir sortiesTaxees).
+      const montant = taxe.montant * sortiesTaxees(catalogueItem?.nom || r.nom_activite);
+      onUpdateReservation(r.id, { transfert_montant: montant });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, r?.id, r?.transfert_inclus, r?.transfert_montant, hotelHorsHurghadaEffectif, hotelVilleEffectif]);
@@ -3234,10 +3245,17 @@ export default function AddActivityWizard({
   // Hôtel hors Hurghada (Sahl Hasheesh, Makadi, El Gouna, Safaga, Soma Bay…) :
   // le montant conseillé vient de la même table de référence que partout
   // ailleurs (transfert_taxes) — jamais deviné à la main par l'employée.
-  const taxeSuggeree =
+  const sortiesDuCircuit = sortiesTaxees(catalogueItem?.nom || r.nom_activite);
+  const taxeZone =
     hotelHorsHurghadaEffectif && hotelVilleEffectif
       ? matchTransfertTaxe(taxesRef ?? [], hotelVilleEffectif, nbAdTransfert, nbEnfTransfert)
       : null;
+  // Le montant conseillé est celui que l'employée doit vraiment saisir :
+  // pour un circuit, la taxe de la zone × ses trois sorties à Hurghada.
+  const taxeSuggeree =
+    taxeZone?.type === "montant"
+      ? { ...taxeZone, montant: taxeZone.montant * sortiesDuCircuit }
+      : taxeZone;
 
   // Dernier filtre avant de vraiment terminer l'ajout — le popup Hossam a
   // déjà pu s'occuper de la date du billet, celui-ci s'occupe de l'acompte.
@@ -3356,7 +3374,11 @@ export default function AddActivityWizard({
           </Field>
           {taxeSuggeree?.type === "montant" && (
             <p className="mt-1 text-[11px] text-neutral-500">
-              Prix conseillé pour {hotelVilleEffectif} : {euros(taxeSuggeree.montant)}€ (déjà pré-rempli).
+              Prix conseillé pour {hotelVilleEffectif} : {euros(taxeSuggeree.montant)}€ (déjà pré-rempli)
+              {sortiesDuCircuit > 1 && taxeZone?.type === "montant"
+                ? ` — ${euros(taxeZone.montant)}€ × ${SORTIES_HURGHADA_DU_CIRCUIT} sorties à Hurghada en fin de circuit`
+                : ""}
+              .
             </p>
           )}
           {taxeSuggeree?.type === "a_demander" && (

@@ -1126,8 +1126,30 @@ export const VILLES_SANS_TAXE_TRANSFERT = ["Le Caire", "Louxor", "Siwa", "Alexan
 // Louxor, croisière, Siwa) ou n'implique pas de trajet depuis Hurghada
 // (Abu Simbel/Assouan) — aucune taxe de transfert ne s'applique, jamais à
 // saisir à la main pour ces activités-là.
+// Les deux circuits « & Mer Rouge » se terminent par trois sorties au
+// départ de Hurghada (quad, Maison des dauphins, Orange Bay ou Paradise).
+// Les étapes Le Caire / Louxor / Assouan ne partent pas d'ici et ne
+// portent aucune taxe, mais ces trois sorties-là partent bien de l'hôtel
+// de fin de séjour : si cet hôtel est en zone taxée, la taxe se compte
+// trois fois (règle de Mélanie, 2026-12-21).
+export const SORTIES_HURGHADA_DU_CIRCUIT = 3;
+
+export function estCircuitMerRouge(nom: string): boolean {
+  const n = (nom || "").toLowerCase();
+  return n.startsWith("circuit") && n.includes("mer rouge");
+}
+
+// 3 pour un circuit, 1 partout ailleurs : combien de fois la taxe de
+// transfert de la zone s'applique à cette activité.
+export function sortiesTaxees(nom: string): number {
+  return estCircuitMerRouge(nom) ? SORTIES_HURGHADA_DU_CIRCUIT : 1;
+}
+
 export function noTaxeTransfert(nom: string): boolean {
   const n = (nom || "").toLowerCase();
+  // Un circuit n'est jamais exonéré, même quand son nom contient
+  // « Assouan » (Merveilles d'Égypte) : voir sortiesTaxees ci-dessus.
+  if (estCircuitMerRouge(n)) return false;
   return (
     n.includes("déjà sur place") ||
     isCroisiere(n) ||

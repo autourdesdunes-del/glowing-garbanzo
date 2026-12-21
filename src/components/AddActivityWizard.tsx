@@ -558,6 +558,28 @@ export default function AddActivityWizard({
     tarifs.length,
   ]);
 
+  // Transfert privatif : le véhicule se déduit du nombre de voyageurs
+  // (voiture jusqu'à 3, van au-delà), il n'a pas à être choisi à la main —
+  // une famille de cinq laissée sur « Voiture » se facturait au tarif
+  // voiture (160 € au lieu de 185 € sur Hurghada – Le Caire). Pré-rempli
+  // seulement s'il est encore vide : un choix fait par l'employée n'est
+  // jamais écrasé.
+  useEffect(() => {
+    if (!r || !isTransfert || r.vehicule_transfert) return;
+    const { nbAd, nbEnf, nbBebe, nbAcc } = participantsFor(r, client);
+    const personnes = nbAd + nbEnf + nbBebe + nbAcc;
+    if (personnes === 0) return;
+    const vehicule = personnes > 3 ? VEHICULES_TRANSFERT[1] : VEHICULES_TRANSFERT[0];
+    const zone = r.zone_transfert || (zonesTransfertDisponibles.length === 1 ? zonesTransfertDisponibles[0] : "");
+    const match = zone ? catTransfertTarifs.find((t) => t.zone === zone && t.vehicule === vehicule) : undefined;
+    onUpdateReservation(r.id, {
+      vehicule_transfert: vehicule,
+      ...(zone && !r.zone_transfert ? { zone_transfert: zone } : {}),
+      ...(match ? { tarif_mode: "groupe" as const, prix_groupe_base: match.prix } : {}),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r?.id, isTransfert, r?.vehicule_transfert, r?.participants_mode, r?.participants_adultes, r?.participants_enfants, r?.participants_bebes, client.adultes, client.enfants, client.bebes]);
+
   const startFromCatalogue = async (
     item: CatalogueItem,
     nomActiviteOverride?: string
@@ -2267,6 +2289,12 @@ export default function AddActivityWizard({
                 ))}
               </select>
             </div>
+            {nbAd + nbEnf + nbBebe > 8 && (
+              <p className="mt-2 text-xs font-medium text-orange-700">
+                ⚠ {nbAd + nbEnf + nbBebe} personnes — au-delà de 8, aucun van standard ne suffit :
+                le tarif catalogue ne vaut plus, à confirmer avant d&apos;envoyer.
+              </p>
+            )}
             {r.zone_transfert && r.vehicule_transfert && !matchTransfertTarif(r.zone_transfert, r.vehicule_transfert) && (
               <p className="mt-2 text-xs font-medium text-red-600">
                 ⚠ Aucun tarif défini dans le catalogue pour cette zone + ce véhicule — saisis le

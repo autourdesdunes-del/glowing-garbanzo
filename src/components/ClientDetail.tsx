@@ -39,6 +39,7 @@ import { STATUT_COLORS, MODES_PAIEMENT } from "@/lib/constants";
 import { generateClientDocument } from "@/lib/generateClientDocument";
 import { matchHotel } from "@/lib/hotelHelp";
 import { DuplicateMatch, findDuplicateClients, normText } from "@/lib/duplicates";
+import { estCoteProspect } from "@/lib/doublonsKommo";
 import {
   activitePaiementWarning,
   cleanActivityTitle,
@@ -430,6 +431,7 @@ export default function ClientDetail({
   const [coutsMap, setCoutsMap] = useState<Record<string, { value: number; source: "manuel" | "estime" }>>({});
   const [generatingDoc, setGeneratingDoc] = useState<"devis" | "facture" | null>(null);
   const [showAnnulerClientModal, setShowAnnulerClientModal] = useState(false);
+  const [showArchiverModal, setShowArchiverModal] = useState(false);
   const [hotelsRef, setHotelsRef] = useState<HotelReference[]>([]);
   const [taxesRef, setTaxesRef] = useState<TransfertTaxe[]>([]);
   const [avoirs, setAvoirs] = useState<Avoir[]>([]);
@@ -2053,15 +2055,35 @@ export default function ClientDetail({
                             Annuler ce client
                           </button>
                         )}
-                        <button
-                          onClick={() => {
-                            setActionsMenuOpen(false);
-                            onDelete();
-                          }}
-                          className="flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-sm text-red-600 hover:bg-red-50"
-                        >
-                          Supprimer cette fiche client définitivement
-                        </button>
+                        {/* Une carte prospect ne se supprime plus : le lead
+                            Kommo vit dessus, et la carte renaissait au
+                            message suivant (demande de Mélanie,
+                            2026-12-26). "Archiver" fait ce que la
+                            suppression était censée faire — la sortir des
+                            listes — sans perdre le lien ni l'historique.
+                            La suppression définitive reste possible sur un
+                            dossier client, elle. */}
+                        {estCoteProspect(client) ? (
+                          <button
+                            onClick={() => {
+                              setShowArchiverModal(true);
+                              setActionsMenuOpen(false);
+                            }}
+                            className="flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-sm text-[#171717] hover:bg-[#fafafa]"
+                          >
+                            📦 Archiver cette carte prospect
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setActionsMenuOpen(false);
+                              onDelete();
+                            }}
+                            className="flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-sm text-red-600 hover:bg-red-50"
+                          >
+                            Supprimer cette fiche client définitivement
+                          </button>
+                        )}
                       </>
                     )}
                     {actionsMenuGroup === "devisFacture" && (
@@ -2844,6 +2866,52 @@ export default function ClientDetail({
         />
       )}
 
+      {/* Archivage d'une carte prospect : elle quitte les listes actives
+          et relâche son lead Kommo, sans quoi le prochain message la
+          ferait réapparaître au même endroit. */}
+      {showArchiverModal && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-lg border border-[#eaeaea] bg-white p-5 shadow-xl">
+            <h2 className="font-heading text-base font-semibold text-[#171717]">
+              Archiver « {client.nom} » ?
+            </h2>
+            <p className="mt-2 text-sm text-[#666666]">
+              La carte sort des prospects et des relances. Rien n&apos;est effacé : la conversation,
+              le résumé et l&apos;historique restent consultables sur la fiche.
+              {client.kommo_lead_id
+                ? " Le lead Kommo est détaché, donc un nouveau message n'en recréera pas une autre."
+                : ""}
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await onChange({
+                    statut: "Client annulé",
+                    kommo_lead_id: null,
+                    kommo_contact_id: null,
+                    doublon_traite: true,
+                    commentaires: [client.commentaires, "📦 Carte prospect archivée."]
+                      .filter(Boolean)
+                      .join("\n"),
+                  });
+                  setShowArchiverModal(false);
+                }}
+                className="flex-1 rounded-md bg-[#171717] px-3 py-2 text-sm font-medium text-white hover:opacity-90"
+              >
+                Archiver
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowArchiverModal(false)}
+                className="rounded-md border border-[#eaeaea] px-3 py-2 text-sm text-[#666666] hover:bg-[#fafafa]"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showAnnulerClientModal && (
         <AnnulerClientModal
           client={client}

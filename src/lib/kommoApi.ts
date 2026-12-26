@@ -122,6 +122,50 @@ export async function fetchKommoLead(leadId: number): Promise<{ status_id?: numb
     }
 }
 
+/**
+ * Comme fetchKommoLead, mais sans confondre "ce lead n'existe plus" avec
+ * "Kommo nous a coupés". C'est cette confusion qui a laissé le cron de
+ * rattrapage tourner dans le vide : au-delà de quelques appels par
+ * seconde, Kommo ferme la connexion, fetchKommoLead renvoyait null, et le
+ * cron passait au lead suivant comme si de rien n'était.
+ *
+ * - panne  : plus rien ne répond, il faut arrêter la passe et le dire ;
+ * - absent : Kommo répond, mais ce lead n'existe pas (404/204) ;
+ * - ok     : le lead et son étape.
+ */
+export type LeadKommo =
+  | { etat: "ok"; lead: { status_id?: number; name?: string } }
+  | { etat: "absent" }
+  | { etat: "panne"; detail: string };
+
+export async function fetchKommoLeadDetaille(leadId: number): Promise<LeadKommo> {
+    const base = kommoApiBase();
+    const token = process.env.KOMMO_ACCESS_TOKEN;
+    if (!base || !token) return { etat: "panne", detail: "Jeton ou sous-domaine Kommo absent" };
+    let res: Response;
+    try {
+          res = await fetch(`${base}/leads/${leadId}`, { headers: { Authorization: `Bearer ${token}` } });
+    } catch (e) {
+          // Connexion fermée par Kommo : c'est une panne, pas une absence.
+          return { etat: "panne", detail: e instanceof Error ? e.message : "connexion interrompue" };
+    }
+    if (res.status === 401 || res.status === 403) {
+          return { etat: "panne", detail: `Jeton refusé par Kommo (${res.status})` };
+    }
+    if (res.status === 429 || res.status >= 500) {
+          return { etat: "panne", detail: `Kommo répond ${res.status}` };
+    }
+    if (res.status === 404 || res.status === 204) return { etat: "absent" };
+    if (!res.ok) return { etat: "panne", detail: `Kommo répond ${res.status}` };
+    const texte = await res.text();
+    if (!texte) return { etat: "absent" };
+    try {
+          return { etat: "ok", lead: JSON.parse(texte) };
+    } catch {
+          return { etat: "panne", detail: "réponse Kommo illisible" };
+    }
+}
+
 export type KommoLeadSearchResult = {
   id: number;
   name: string;

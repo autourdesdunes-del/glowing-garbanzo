@@ -12,6 +12,7 @@ import { extractProspectInfoFromMessage, KommoExtractedInfo } from "@/lib/kommoE
 import { localDateStr } from "@/lib/dates";
 import { PROSPECT_STATUTS } from "@/lib/constants";
 import { normPhone } from "@/lib/duplicates";
+import { fusionnerDoublonsSurs } from "@/lib/fusionDoublonsServeur";
 
 // Contrairement au webhook classique (kommo/webhook/route.ts), ce chemin de
 // création "premier message" ne rapprochait que par kommo_lead_id/contact_id
@@ -208,6 +209,18 @@ export async function POST(request: Request) {
     const clientId = await processMessage(admin, payload);
     if (clientId && logRow) {
       await admin.from("kommo_webhook_events").update({ client_id: clientId }).eq("id", logRow.id);
+    }
+    // Si cette carte prospect a un dossier confirmé évident en face, on
+    // la fusionne tout de suite plutôt que d'attendre qu'une conseillère
+    // la voie — c'est ce message-ci qui la faisait remonter dans les
+    // relances (demande de Mélanie, 2026-12-26). Best-effort : un échec
+    // ici ne doit jamais faire rater le message lui-même.
+    if (clientId) {
+      try {
+        await fusionnerDoublonsSurs(admin, { prospectId: clientId });
+      } catch (e) {
+        console.error("Kommo message: fusion automatique échouée", clientId, e);
+      }
     }
   } catch (err) {
     if (logRow) {

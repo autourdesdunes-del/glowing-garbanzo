@@ -1548,6 +1548,35 @@ function AppShellInner({
     if (error) toast("Échec de la suppression d'un ou plusieurs prospects.");
   };
 
+  // Archiver une carte prospect, à la place de la supprimer (demande de
+  // Mélanie, 2026-12-26). Supprimer ne servait à rien : le lead Kommo
+  // vivant sur la carte, le message suivant la recréait à l'identique.
+  // Ici la carte sort des listes actives ET relâche son lead, donc le
+  // prochain message retombe sur le dossier confirmé — ou crée une seule
+  // carte propre s'il n'y en a pas.
+  const archiverProspects = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const nom = ids.length === 1 ? clients.find((c) => c.id === ids[0])?.nom : null;
+    const ok = await confirm({
+      title: ids.length === 1 ? `Archiver « ${nom || "cette carte"} » ?` : `Archiver ${ids.length} cartes prospect ?`,
+      message:
+        "La carte sort des prospects et des relances, et son lead Kommo est détaché pour qu'elle ne revienne pas au prochain message. Rien n'est effacé : la conversation et l'historique restent consultables.",
+      confirmLabel: "Archiver",
+    });
+    if (!ok) return;
+    const patch = {
+      statut: "Client annulé",
+      kommo_lead_id: null,
+      kommo_contact_id: null,
+      doublon_traite: true,
+    };
+    const idSet = new Set(ids);
+    setClients((prev) => prev.map((c) => (idSet.has(c.id) ? { ...c, ...patch } : c)));
+    const { error } = await supabase.from("clients").update(patch).in("id", ids);
+    if (error) toast("Échec de l'archivage d'une ou plusieurs cartes.");
+    else toast(ids.length === 1 ? "Carte prospect archivée." : `${ids.length} cartes archivées.`);
+  };
+
   const updateClientById = async (id: string, patch: Partial<Client>) => {
     const previousStatut = clients.find((c) => c.id === id)?.statut;
     if (patch.statut) {
@@ -3461,8 +3490,8 @@ function AppShellInner({
             onUpdateStatut={(id, statut) => updateClientById(id, { statut })}
             onOpenClient={(id) => setProspectSummaryId(id)}
             selectable
-            onDeleteClient={deleteClient}
-            onDeleteClients={deleteClients}
+            onArchiverClient={(id) => archiverProspects([id])}
+            onArchiverClients={archiverProspects}
           />
         </div>
       )}

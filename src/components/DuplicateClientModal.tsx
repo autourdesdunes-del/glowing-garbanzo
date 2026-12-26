@@ -86,13 +86,17 @@ function ClientQuickCard({
             Reprendre cette carte prospect
           </button>
         )}
-        <button
-          type="button"
-          onClick={onDelete}
-          className="rounded-full border border-red-300 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
-        >
-          Supprimer ce dossier
-        </button>
+        {/* Rien à supprimer tant que la fiche n'existe pas en base
+            (étape du téléphone, avant création). */}
+        {client.id && (
+          <button
+            type="button"
+            onClick={onDelete}
+            className="rounded-full border border-red-300 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+          >
+            Supprimer ce dossier
+          </button>
+        )}
       </div>
     </div>
   );

@@ -108,7 +108,7 @@ function ClientCard({
   selectable,
   selected,
   onToggleSelect,
-  onDeleteClient,
+  onArchiverClient,
 }: {
   client: Client;
   draggable: boolean;
@@ -124,7 +124,7 @@ function ClientCard({
   selectable?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
-  onDeleteClient?: (id: string) => void;
+  onArchiverClient?: (id: string) => void;
 }) {
   const missingInfos = showIncompleteBadge
     ? (c.infos_manquantes || []).filter((s) => s !== "Complet")
@@ -174,17 +174,17 @@ function ClientCard({
               className="h-2 w-2 flex-shrink-0 rounded-full bg-red-500"
             />
           )}
-          {selectable && onDeleteClient && (
+          {selectable && onArchiverClient && (
             <button
               type="button"
-              title="Supprimer ce prospect"
+              title="Archiver cette carte prospect"
               onClick={(e) => {
                 e.stopPropagation();
-                onDeleteClient(c.id);
+                onArchiverClient(c.id);
               }}
-              className="flex-shrink-0 text-neutral-300 hover:text-red-500"
+              className="flex-shrink-0 text-neutral-300 hover:text-[#171717]"
             >
-              🗑
+              📦
             </button>
           )}
         </div>
@@ -256,8 +256,8 @@ export default function PipelineView({
   onUpdateStatut,
   onOpenClient,
   selectable = false,
-  onDeleteClient,
-  onDeleteClients,
+  onArchiverClient,
+  onArchiverClients,
 }: {
   clients: Client[];
   statuts: readonly string[];
@@ -268,8 +268,8 @@ export default function PipelineView({
   // (demande de Mélanie, 2026-12-13). `undefined`/`false` partout ailleurs
   // (Clients > Pipeline) : aucun changement de comportement là-bas.
   selectable?: boolean;
-  onDeleteClient?: (id: string) => void;
-  onDeleteClients?: (ids: string[]) => void;
+  onArchiverClient?: (id: string) => void;
+  onArchiverClients?: (ids: string[]) => void;
 }) {
   const [dragId, setDragId] = useState<string | null>(null);
   const [overStatut, setOverStatut] = useState<string | null>(null);
@@ -324,16 +324,16 @@ export default function PipelineView({
       >
         ✓ Passer en client confirmé
       </button>
-      {onDeleteClients && (
+      {onArchiverClients && (
         <button
           type="button"
           onClick={() => {
-            onDeleteClients(Array.from(selectedIds));
+            onArchiverClients(Array.from(selectedIds));
             clearSelection();
           }}
-          className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+          className="rounded-md border border-neutral-200 px-2.5 py-1 text-xs font-medium text-[#171717] hover:bg-neutral-50"
         >
-          Supprimer
+          📦 Archiver
         </button>
       )}
       <button
@@ -495,7 +495,7 @@ export default function PipelineView({
                       selectable={selectable}
                       selected={selectedIds.has(c.id)}
                       onToggleSelect={toggleSelect}
-                      onDeleteClient={onDeleteClient}
+                      onArchiverClient={onArchiverClient}
                     />
                   ))}
                 </div>
@@ -589,7 +589,7 @@ export default function PipelineView({
                         selectable={selectable}
                         selected={selectedIds.has(c.id)}
                         onToggleSelect={toggleSelect}
-                        onDeleteClient={onDeleteClient}
+                        onArchiverClient={onArchiverClient}
                       />
                     );
                   })}

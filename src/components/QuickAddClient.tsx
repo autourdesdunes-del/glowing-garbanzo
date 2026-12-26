@@ -25,6 +25,7 @@ import {
 } from "@/lib/types";
 import { matchHotel } from "@/lib/hotelHelp";
 import { DuplicateMatch, findDuplicateClients } from "@/lib/duplicates";
+import { estCoteProspect } from "@/lib/doublonsKommo";
 import type { KommoLeadSearchResult } from "@/lib/kommoApi";
 
 type StepId =
@@ -71,14 +72,19 @@ function fillAges(text: string | undefined, count: number, defaultAge: number): 
   return Array.from({ length: count }, (_, i) => current[i] ?? defaultAge);
 }
 
+// Le téléphone passe en PREMIER et devient obligatoire (demande de
+// Mélanie, 2026-12-26). C'est lui qui permet de reconnaître une carte
+// prospect déjà ouverte et de la reprendre, au lieu de créer un second
+// dossier à côté — la cause de tous les doublons prospect/client. Il
+// était jusqu'ici demandé au milieu du pas-à-pas, bien après la création
+// de la fiche : trop tard pour servir à quoi que ce soit.
 function buildSteps(a: Partial<Client>): StepId[] {
-  const steps: StepId[] = ["nom", "statut", "canal"];
+  const steps: StepId[] = ["telephone", "nom", "statut", "canal"];
   if (a.canal === "Autre") steps.push("canal_autre");
   if (a.canal === "Instagram" || a.canal === "TikTok") steps.push("pseudo");
   steps.push("canal_secondaire");
   steps.push("relation");
   if (a.relation_grace_a === "Autre") steps.push("relation_autre");
-  steps.push("telephone");
   // Étape encore proposée pour relier la conversation Kommo si elle existe,
   // mais plus bloquante — ça empêchait de créer le dossier quand aucun lead
   // ne correspondait ou que la recherche ne le trouvait pas (demande de
@@ -94,6 +100,7 @@ function buildSteps(a: Partial<Client>): StepId[] {
 }
 
 const CONTACT_STEPS: StepId[] = [
+  "telephone",
   "nom",
   "statut",
   "canal",
@@ -102,7 +109,6 @@ const CONTACT_STEPS: StepId[] = [
   "canal_secondaire",
   "relation",
   "relation_autre",
-  "telephone",
   "kommo_lien",
   "email",
   "passeport",
@@ -153,6 +159,9 @@ export default function QuickAddClient({
   const [clientId, setClientId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<Partial<Client>>({});
   const [dupMatches, setDupMatches] = useState<DuplicateMatch[]>([]);
+  // La carte prospect reprise à l'étape du téléphone — sert à le dire
+  // clairement à la conseillère plutôt que de la reprendre en silence.
+  const [carteReprise, setCarteReprise] = useState<Client | null>(null);
   const [infoOptions, setInfoOptions] = useState<string[]>([]);
   const [newInfoLabel, setNewInfoLabel] = useState("");
   const [kommoQuery, setKommoQuery] = useState("");
@@ -232,6 +241,7 @@ export default function QuickAddClient({
     setNomDraft("");
     setClientId(null);
     setAnswers({});
+    setCarteReprise(null);
     setNewInfoLabel("");
     setReservations([]);
     setResaOptions({});
@@ -406,13 +416,61 @@ export default function QuickAddClient({
   const step = steps[stepIdx];
 
   const goNext = async () => {
+    // Première étape : le numéro décide de la suite. Une carte prospect
+    // qui porte ce numéro (ou ce pseudo) EST cette personne — on la
+    // reprend telle quelle au lieu d'ouvrir un second dossier à côté.
+    // Elle garde son lead Kommo, son résumé de conversation et son
+    // historique de relances ; rien n'est dupliqué, donc rien à
+    // fusionner plus tard.
+    if (step === "telephone" && !clientId) {
+      const tel = (answers.telephone || "").trim();
+      if (!tel) return;
+      const aRepondre = findDuplicateClients(
+        { telephone: tel, pseudo_contact: answers.pseudo_contact },
+        clients
+      );
+      const carte = aRepondre.find((m) => estCoteProspect(m.client))?.client;
+      if (carte) {
+        setCreating(true);
+        try {
+          // "Passer en client confirmé", en somme : la carte devient le
+          // dossier. nom_verrouille est posé par updateClientById, donc
+          // Kommo ne réécrasera plus le nom.
+          await onUpdateClient(carte.id, { statut: defaultStatut, telephone: tel });
+          setClientId(carte.id);
+          setAnswers({ ...carte, statut: defaultStatut, telephone: tel });
+          setNomDraft(carte.nom || "");
+          setCarteReprise(carte);
+          setStepIdx(steps.indexOf("nom"));
+        } finally {
+          setCreating(false);
+        }
+        return;
+      }
+      // Pas de carte prospect, mais un dossier confirmé avec ce numéro :
+      // on ne crée rien en silence, on montre la fiche existante.
+      if (aRepondre.length > 0) {
+        setDupMatches(aRepondre);
+        return;
+      }
+      setStepIdx((i) => Math.min(i + 1, steps.length - 1));
+      return;
+    }
+
     if (step === "nom") {
       if (!nomDraft.trim()) return;
+      // Carte prospect reprise : la fiche existe déjà, on met juste son
+      // nom à jour — surtout pas de seconde fiche.
+      if (clientId) {
+        patch({ nom: nomDraft.trim() });
+        setStepIdx((i) => Math.min(i + 1, steps.length - 1));
+        return;
+      }
       setCreating(true);
       try {
         const created = await onCreate({
           nom: nomDraft.trim(),
-          telephone: "",
+          telephone: (answers.telephone || "").trim(),
           canal: "WhatsApp",
           statut: defaultStatut,
         });
@@ -420,16 +478,13 @@ export default function QuickAddClient({
         setClientId(created.id);
         setAnswers(created);
         setDupMatches(findDuplicateClients({ nom: created.nom }, clients, created.id));
-        setStepIdx(1);
+        setStepIdx((i) => Math.min(i + 1, steps.length - 1));
       } catch {
         toast("Impossible de créer le client — réessaie.");
       } finally {
         setCreating(false);
       }
       return;
-    }
-    if (step === "telephone" && (answers.telephone || "").trim()) {
-      setDupMatches(findDuplicateClients({ telephone: answers.telephone }, clients, clientId));
     }
     if (step === "pseudo" && (answers.pseudo_contact || "").trim()) {
       setDupMatches(findDuplicateClients({ pseudo_contact: answers.pseudo_contact }, clients, clientId));
@@ -474,7 +529,9 @@ export default function QuickAddClient({
   }, [step]);
 
   const handleDeleteDuplicate = async (id: string) => {
-    if (!onDeleteClient) return;
+    // id vide = le dossier en cours n'a pas encore été créé (étape du
+    // téléphone) : il n'y a rien à supprimer.
+    if (!id || !onDeleteClient) return;
     const deleted = await onDeleteClient(id);
     if (deleted === false) return;
     setDupMatches([]);
@@ -765,6 +822,15 @@ export default function QuickAddClient({
             )}
 
             <div>
+              {carteReprise && step === "nom" && (
+                <div className="mb-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+                  <span className="font-medium">Carte prospect reprise.</span> « {carteReprise.nom} »
+                  suivait déjà cette personne
+                  {carteReprise.kommo_lead_id ? ` (lead Kommo ${carteReprise.kommo_lead_id})` : ""} :
+                  ce dossier garde sa conversation, son résumé et son historique. Vérifie le nom
+                  ci-dessous.
+                </div>
+              )}
               {step === "nom" && (
                 <Field label="Nom du client">
                   <input
@@ -962,7 +1028,7 @@ export default function QuickAddClient({
 
               {step === "telephone" && (
                 <>
-                  <Field label="Téléphone / WhatsApp">
+                  <Field label="Téléphone / WhatsApp (obligatoire)">
                     <input
                       autoFocus
                       value={answers.telephone || ""}
@@ -970,6 +1036,13 @@ export default function QuickAddClient({
                       className="input"
                     />
                   </Field>
+                  {!clientId && (
+                    <p className="-mt-1 mb-2 text-xs text-[#666666]">
+                      C&apos;est par le numéro qu&apos;on retrouve la conversation déjà ouverte. Si
+                      une carte prospect existe, elle devient ce dossier — pas besoin d&apos;en
+                      créer un autre.
+                    </p>
+                  )}
                   <Field label="Deuxième numéro (optionnel)">
                     <input
                       value={answers.telephone_2 || ""}
@@ -1371,7 +1444,13 @@ export default function QuickAddClient({
                   <button
                     type="button"
                     onClick={goNext}
-                    disabled={creating || (step === "nom" && !nomDraft.trim())}
+                    // Le téléphone est obligatoire : sans lui, impossible de
+                    // reconnaître une carte prospect déjà ouverte.
+                    disabled={
+                      creating ||
+                      (step === "nom" && !nomDraft.trim()) ||
+                      (step === "telephone" && !clientId && !(answers.telephone || "").trim())
+                    }
                     className="flex-1 rounded-[6px] bg-[#171717] px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
                   >
                     {creating ? "Création…" : "Suivant"}
@@ -1383,9 +1462,12 @@ export default function QuickAddClient({
         </div>
       )}
 
-      {open && clientId && dupMatches.length > 0 && (
+      {/* `clientId` n'est plus requis : à l'étape du téléphone, la fiche
+          n'existe pas encore et c'est justement là qu'il faut montrer le
+          dossier confirmé déjà ouvert plutôt que d'en créer un second. */}
+      {open && dupMatches.length > 0 && (
         <DuplicateClientModal
-          current={{ ...answers, id: clientId } as Client}
+          current={{ ...answers, id: clientId ?? "" } as Client}
           matches={dupMatches}
           onOpenClient={(id) => {
             reset();

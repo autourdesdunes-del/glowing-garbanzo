@@ -51,6 +51,26 @@ export default function DoublonProspectBadge({
       if (v.action === "ignorer" || !v.cible) return null;
       return { prospect: moi, confirme: v.cible, raisons: v.raisons, motif: v.motif, sur: "prospect" as const };
     }
+    // Homonyme signalé à la création par le webhook (doublon_possible_id)
+    // : aucun autre point commun que le nom, donc la règle calculée ne le
+    // voit pas. Il mérite le bandeau, pas une pop-up bloquante — c'est ce
+    // qui revenait en boucle après l'acceptation des 224 anciens leads.
+    if (client.doublon_possible_id && !client.doublon_traite) {
+      const autre = clients.find((c) => c.id === client.doublon_possible_id);
+      if (autre && autre.statut !== "Client annulé") {
+        const moiFiche = moi;
+        const autreFiche = autre as unknown as FicheDoublon;
+        const confirmeDesDeux = estConfirme(autreFiche) ? autreFiche : moiFiche;
+        const autreQueLui = confirmeDesDeux.id === autreFiche.id ? moiFiche : autreFiche;
+        return {
+          prospect: autreQueLui,
+          confirme: confirmeDesDeux,
+          raisons: ["même nom"],
+          motif: "homonyme repéré à la création, aucun autre point commun",
+          sur: estCoteProspect(moi) ? ("prospect" as const) : ("confirme" as const),
+        };
+      }
+    }
     // Sur un dossier confirmé : on cherche la carte prospect restée ouverte.
     if (estConfirme(moi)) {
       for (const f of fiches) {

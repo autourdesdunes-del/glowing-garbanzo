@@ -86,6 +86,7 @@ import {
 import VerifDossierDrawer from "@/components/suivis/VerifDossierDrawer";
 import DemandesSiteView from "@/components/suivis/DemandesSiteView";
 import HotelsAValiderView from "@/components/suivis/HotelsAValiderView";
+import DoublonsAView from "@/components/DoublonsAView";
 import MessagerieView from "@/components/suivis/MessagerieView";
 
 // Bloc copié-collé pour Hossam — le nom complet doit être recopié tel quel
@@ -116,6 +117,9 @@ export const SUIVIS_SUBS = [
   },
   { key: "aurevoir", label: "Au revoir", labelAr: "رسالة الوداع", groupe: "suivi_du_suivi" },
   { key: "avis", label: "Avis clients", labelAr: "آراء العملاء", groupe: "suivi_du_suivi" },
+  // Remplace la pop-up "Doublon possible", qui s'ouvrait à chaque
+  // chargement et bloquait l'écran (demande de Mélanie, 2026-12-26).
+  { key: "doublons", label: "Doublons à trancher", labelAr: "تكرارات للمراجعة", groupe: "suivi_du_suivi" },
 ] as const;
 
 // "remb" n'apparaît plus dans le sous-menu Suivi (retiré à la demande de
@@ -145,6 +149,7 @@ export default function SuivisView({
   catalogue,
   onUpdateClient,
   onUpdateReservation,
+  onFusionnerDoublon,
   onOpenClient,
   initialRdvModalClientId,
   initialBilletId,
@@ -194,6 +199,7 @@ export default function SuivisView({
   catalogue: CatalogueItem[];
   onUpdateClient: (id: string, patch: Partial<Client>) => void;
   onUpdateReservation: (id: string, patch: Partial<Reservation>) => void;
+  onFusionnerDoublon?: (idGarde: string, idRetire: string) => Promise<void>;
   onOpenClient: (id: string) => void;
   initialRdvModalClientId?: string | null;
   initialBilletId?: string | null;
@@ -2034,6 +2040,14 @@ export default function SuivisView({
           );
         })()}
 
+      {sub === "doublons" && onFusionnerDoublon && (
+        <DoublonsAView
+          clients={clients}
+          onOpenClient={onOpenClient}
+          onFusionner={onFusionnerDoublon}
+          onPasUnDoublon={(id) => onUpdateClient(id, { doublon_traite: true })}
+        />
+      )}
       {sub === "remb" && (
         <div className="space-y-8">
           <div>

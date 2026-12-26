@@ -83,7 +83,6 @@ import BilletEnvoiRappels from "@/components/BilletEnvoiRappels";
 import PaypalPaiementRappel from "@/components/PaypalPaiementRappel";
 import AnnulationHossamAlert from "@/components/AnnulationHossamAlert";
 import CongeDemandeAlert from "@/components/CongeDemandeAlert";
-import DoublonPossibleAlert from "@/components/DoublonPossibleAlert";
 import NouveauClientConfirmeAlert from "@/components/NouveauClientConfirmeAlert";
 import BusEscalationCenter from "@/components/BusEscalationCenter";
 import JourEscalationCenter from "@/components/JourEscalationCenter";
@@ -3235,12 +3234,13 @@ function AppShellInner({
       )}
       <AnnulationHossamAlert reservations={allReservations} clients={clients} userEmail={userEmail} />
       <CongeDemandeAlert isDirection={isDirection} conges={teamConges} profiles={teamProfiles} />
-      <DoublonPossibleAlert
-        clients={clients}
-        onOpenClient={openClient}
-        onResoudre={(id) => updateClientById(id, { doublon_traite: true })}
-        onFusionner={fusionnerClients}
-      />
+      {/* La pop-up DoublonPossibleAlert a été retirée le 2026-12-26 :
+          elle s'ouvrait à chaque chargement sur le premier doublon venu et
+          bloquait l'écran. Après l'acceptation en bloc des 224 anciens
+          leads "Incoming leads", elle revenait en boucle sur de simples
+          homonymes. Les mêmes cas vivent maintenant dans Suivis >
+          "Doublons à trancher" (DoublonsAView) et dans le bandeau de la
+          fiche (DoublonProspectBadge), sans rien bloquer. */}
       {NOUVEAU_CLIENT_CONFIRME_ALERT_ACTIVE && (
         <NouveauClientConfirmeAlert
           clients={clients}
@@ -3852,6 +3852,7 @@ function AppShellInner({
               planningShifts={teamPlanningShifts}
               catalogue={catalogue}
               onUpdateClient={updateClientById}
+              onFusionnerDoublon={fusionnerClients}
               onUpdateReservation={updateReservationById}
               onOpenClient={openClient}
               initialRdvModalClientId={rdvAutoOpenClientId}

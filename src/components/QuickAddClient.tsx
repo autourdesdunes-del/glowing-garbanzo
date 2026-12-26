@@ -123,6 +123,7 @@ export default function QuickAddClient({
   onUpdateClient,
   clients = [],
   onDeleteClient,
+  onFusionner,
   onOpenClient,
   defaultStatut = "Prospect",
 }: {
@@ -135,6 +136,10 @@ export default function QuickAddClient({
   onUpdateClient: (id: string, patch: Partial<Client>) => void;
   clients?: Client[];
   onDeleteClient?: (id: string) => Promise<boolean> | void;
+  /** Reprend une carte prospect dans le dossier en cours de création : le
+      lead Kommo, le résumé et l'historique passent sur le nouveau dossier,
+      la carte est archivée (voir fusionnerClients côté AppShell). */
+  onFusionner?: (idGarde: string, idRetire: string) => Promise<void>;
   onOpenClient?: (id: string) => void;
   defaultStatut?: "Prospect" | "Client confirmé";
 }) {
@@ -1388,6 +1393,14 @@ export default function QuickAddClient({
           }}
           onDeleteClient={handleDeleteDuplicate}
           onKeepBoth={() => setDupMatches([])}
+          onReprendreProspect={
+            onFusionner && clientId
+              ? async (prospectId) => {
+                  await onFusionner(clientId, prospectId);
+                  setDupMatches([]);
+                }
+              : undefined
+          }
         />
       )}
     </>

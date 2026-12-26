@@ -1,6 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetchAll";
-import { cleanKommoName, CRM_STATUT_TO_KOMMO_STATUS_ID, parseKommoFormBody } from "@/lib/kommoWebhook";
+import {
+  cleanKommoName,
+  contactDuPayload,
+  CRM_STATUT_TO_KOMMO_STATUS_ID,
+  nomProvisoire,
+  parseKommoFormBody,
+} from "@/lib/kommoWebhook";
 import { addKommoLeadNote, updateKommoLeadStatus } from "@/lib/kommoApi";
 import { extractProspectInfoFromMessage, KommoExtractedInfo } from "@/lib/kommoExtraction";
 import { localDateStr } from "@/lib/dates";
@@ -14,26 +20,45 @@ import { normPhone } from "@/lib/duplicates";
 // tout incident. Même logique de rapprochement par téléphone que le webhook
 // classique, gardée volontairement séparée (fichiers indépendants) plutôt
 // que partagée, comme les autres copies de ce même garde-fou dans ce repo.
-async function findClientIdByPhone(
+type FicheRapprochee = { id: string; statut: string; nom: string | null };
+
+// Rapprochement par téléphone ou par contact Kommo, en préférant
+// TOUJOURS un dossier déjà confirmé : c'est lui qu'il faut relier au
+// lead, sinon le lead retombe sur une carte prospect et la personne
+// existe en double (demande de Mélanie, 2026-12-26). Une fiche archivée
+// par une fusion ("Client annulé") n'est jamais rapprochée : son
+// historique vit désormais sur la fiche gardée.
+async function findClientByContact(
   admin: ReturnType<typeof createAdminClient>,
-  telephone: string
-): Promise<string | null> {
+  telephone: string,
+  contactId: number | null
+): Promise<FicheRapprochee | null> {
   const target = normPhone(telephone);
-  if (!target || target.length < 6) return null;
+  if ((!target || target.length < 6) && !contactId) return null;
   // fetchAllRows, pas .select() seul : PostgREST plafonne à 1000 lignes par
   // requête (voir src/lib/supabase/fetchAll.ts) — la table clients a
   // dépassé 1000 lignes, un .select() simple perdait silencieusement les
   // fiches hors de cette fenêtre et ne les proposait jamais en doublon
   // (pic de doublons constaté le 2026-10-24).
-  const { data } = await fetchAllRows<{ id: string; telephone: string }>(
-    admin,
-    "clients",
-    "id, telephone",
-    "created_at",
-    false
-  );
-  const match = data.filter((c) => c.telephone).find((c) => normPhone(c.telephone) === target);
-  return match?.id ?? null;
+  const { data } = await fetchAllRows<{
+    id: string;
+    telephone: string;
+    statut: string;
+    nom: string;
+    telephone_2: string | null;
+    kommo_contact_id: number | null;
+  }>(admin, "clients", "id, telephone, telephone_2, statut, nom, kommo_contact_id", "created_at", false);
+
+  const candidats = data.filter((c) => {
+    if (c.statut === "Client annulé") return false;
+    if (contactId && c.kommo_contact_id === contactId) return true;
+    if (!target || target.length < 6) return false;
+    return normPhone(c.telephone) === target || normPhone(c.telephone_2) === target;
+  });
+  if (candidats.length === 0) return null;
+  const confirme = candidats.find((c) => c.statut === "Client confirmé");
+  const retenu = confirme ?? candidats[0];
+  return { id: retenu.id, statut: retenu.statut, nom: retenu.nom };
 }
 
 // Sans ça, le statut avancé ici serait écrasé au prochain sync : le cron
@@ -208,7 +233,7 @@ async function processMessage(
 
   const nowIso = new Date().toISOString();
   const SELECT_FIELDS =
-    "id, statut, kommo_lead_id, kommo_resume, kommo_sejour_debut_estime, kommo_sejour_fin_estime, kommo_hotel_estime, kommo_nb_adultes_estime, kommo_nb_enfants_estime, kommo_ages_enfants_estime, kommo_activites_interet, kommo_activites_a_eviter, kommo_programme_envoye_resume, kommo_etape_detectee, kommo_premier_echange_le, kommo_demande_infos_envoyee_le";
+    "id, nom, telephone, kommo_contact_id, statut, kommo_lead_id, kommo_resume, kommo_sejour_debut_estime, kommo_sejour_fin_estime, kommo_hotel_estime, kommo_nb_adultes_estime, kommo_nb_enfants_estime, kommo_ages_enfants_estime, kommo_activites_interet, kommo_activites_a_eviter, kommo_programme_envoye_resume, kommo_etape_detectee, kommo_premier_echange_le, kommo_demande_infos_envoyee_le";
 
   let query = admin.from("clients").select(SELECT_FIELDS);
   query = leadId ? query.eq("kommo_lead_id", leadId) : query.eq("kommo_contact_id", contactId);
@@ -225,14 +250,18 @@ async function processMessage(
   if (!existing) {
     isNewClient = true;
     const additionalData = (payload.additional_data as Record<string, unknown>) || {};
-    const mainContact = (additionalData.main_contact as Record<string, unknown>) || {};
-    const rawName =
-      (typeof mainContact.name === "string" && mainContact.name) ||
-      (typeof additionalData.name === "string" && additionalData.name) ||
-      "";
-    const nom = cleanKommoName(rawName) || (leadId ? `Lead Kommo #${leadId}` : `Contact Kommo #${contactId}`);
-    const phones = additionalData.main_contact_phones as { simple_value?: string } | undefined;
-    const telephone = phones?.simple_value || "";
+    // Le contact du lead vit à trois endroits selon les payloads : on les
+    // regarde tous (voir contactDuPayload). Avant, seul
+    // main_contact_phones était lu — vide près d'une fois sur deux —, donc
+    // aucun rapprochement n'était tenté et une carte prospect naissait à
+    // côté du dossier confirmé déjà saisi par la conseillère.
+    const duPayload = contactDuPayload(additionalData);
+    const nom =
+      duPayload.nomContact ||
+      duPayload.nomLead ||
+      (leadId ? `Lead Kommo #${leadId}` : `Contact Kommo #${contactId}`);
+    const telephone = duPayload.telephone;
+    const contactIdPayload = contactId ?? duPayload.contactId;
     const status = additionalData.status as { id?: number; name?: string } | undefined;
 
     // Un même client reparti sur un nouveau lead/contact Kommo (nouveau
@@ -241,17 +270,15 @@ async function processMessage(
     // créer une autre. Une exception ici (échec de la requête) ne doit
     // jamais être traitée comme "aucun match" : mieux vaut relancer ce
     // message au prochain appel que créer un doublon à l'aveugle.
-    let matchedId: string | null = null;
-    if (telephone) {
-      matchedId = await findClientIdByPhone(admin, telephone);
-    }
+    const rapproche = await findClientByContact(admin, telephone, contactIdPayload);
+    const matchedId = rapproche?.id ?? null;
 
     if (matchedId) {
       const relinkRes = await admin
         .from("clients")
         .update({
           kommo_lead_id: leadId ?? undefined,
-          kommo_contact_id: contactId ?? undefined,
+          kommo_contact_id: contactIdPayload ?? undefined,
           kommo_premier_echange_le: nowIso,
           kommo_synced_at: nowIso,
         })
@@ -269,7 +296,7 @@ async function processMessage(
           statut: "Prospect",
           telephone,
           kommo_lead_id: leadId,
-          kommo_contact_id: contactId,
+          kommo_contact_id: contactIdPayload,
           kommo_pipeline_status_id: status?.id ?? null,
           kommo_pipeline_status_nom: status?.name || "",
           kommo_premier_echange_le: nowIso,
@@ -302,6 +329,33 @@ async function processMessage(
     }
   }
   if (!existing) return null;
+
+  // Chaque message rafraîchit ce que Kommo sait du contact, même sur une
+  // fiche déjà connue : le nom tant qu'il est resté provisoire ("Lead
+  // #25248470", le nom par défaut de Kommo — 588 des 600 derniers
+  // événements), et le téléphone/contact tant qu'ils sont vides. Sans ça
+  // une carte gardait son nom de lead à vie : introuvable par son nom
+  // dans le CRM, et impossible à rapprocher du dossier confirmé faute de
+  // numéro (relevé par Mélanie le 2026-12-26). On ne réécrase jamais un
+  // nom ou un numéro déjà saisis par l'équipe.
+  const duLead = contactDuPayload(payload.additional_data);
+  const rafraichi: Record<string, unknown> = {};
+  const nomKommo = duLead.nomContact || duLead.nomLead;
+  if (nomKommo && !nomProvisoire(nomKommo) && nomProvisoire(existing.nom)) rafraichi.nom = nomKommo;
+  if (duLead.telephone && !existing.telephone) rafraichi.telephone = duLead.telephone;
+  if (duLead.contactId && !existing.kommo_contact_id) rafraichi.kommo_contact_id = duLead.contactId;
+  if (Object.keys(rafraichi).length > 0) {
+    // Le contact Kommo porte un index unique (migration 0027) : s'il est
+    // déjà sur une autre fiche, on garde au moins le reste plutôt que de
+    // perdre toute la mise à jour.
+    const { error } = await admin.from("clients").update(rafraichi).eq("id", existing.id);
+    if (error && rafraichi.kommo_contact_id) {
+      delete rafraichi.kommo_contact_id;
+      if (Object.keys(rafraichi).length > 0) {
+        await admin.from("clients").update(rafraichi).eq("id", existing.id);
+      }
+    }
+  }
 
   // Date du tout premier échange et de dernier échange (dans chaque sens) —
   // posées à chaque message reçu, indépendamment du contenu, y compris les

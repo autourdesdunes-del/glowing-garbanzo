@@ -2,6 +2,7 @@
 
 import { Client } from "@/lib/types";
 import { DuplicateMatch } from "@/lib/duplicates";
+import { estCoteProspect } from "@/lib/doublonsKommo";
 
 function fmtDate(dateStr: string | null | undefined) {
   if (!dateStr) return null;
@@ -15,12 +16,14 @@ function ClientQuickCard({
   isNew,
   onOpen,
   onDelete,
+  onReprendre,
 }: {
   client: Client;
   reasons?: string[];
   isNew?: boolean;
   onOpen?: () => void;
   onDelete: () => void;
+  onReprendre?: () => void;
 }) {
   const debut = fmtDate(client.date_debut);
   const fin = fmtDate(client.date_fin);
@@ -68,6 +71,21 @@ function ClientQuickCard({
             Voir la fiche
           </button>
         )}
+        {/* Une carte prospect ne se supprime pas : on la reprend. Le
+            dossier en cours de création récupère son lead Kommo, son
+            résumé et son historique, et la carte est archivée — c'est
+            exactement ce qui manquait quand un dossier était créé via
+            "+ Nouveau client" au lieu de "✓ Passer en client confirmé"
+            (les deux fiches vivaient côte à côte). */}
+        {onReprendre && (
+          <button
+            type="button"
+            onClick={onReprendre}
+            className="rounded-full bg-[#171717] px-2.5 py-1 text-xs font-medium text-white hover:opacity-90"
+          >
+            Reprendre cette carte prospect
+          </button>
+        )}
         <button
           type="button"
           onClick={onDelete}
@@ -86,12 +104,14 @@ export default function DuplicateClientModal({
   onOpenClient,
   onDeleteClient,
   onKeepBoth,
+  onReprendreProspect,
 }: {
   current: Client;
   matches: DuplicateMatch[];
   onOpenClient: (id: string) => void;
   onDeleteClient: (id: string) => void;
   onKeepBoth: () => void;
+  onReprendreProspect?: (prospectId: string) => void;
 }) {
   if (matches.length === 0) return null;
   return (
@@ -115,6 +135,11 @@ export default function DuplicateClientModal({
               reasons={m.reasons}
               onOpen={() => onOpenClient(m.client.id)}
               onDelete={() => onDeleteClient(m.client.id)}
+              onReprendre={
+                onReprendreProspect && estCoteProspect(m.client)
+                  ? () => onReprendreProspect(m.client.id)
+                  : undefined
+              }
             />
           ))}
         </div>

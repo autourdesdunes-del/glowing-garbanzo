@@ -32,6 +32,7 @@ import {
   SharedActivityAlert,
   urgenceProspect,
 } from "@/lib/resa";
+import { idsProspectsDoublons } from "@/lib/doublonsKommo";
 import { infosManquantesToutes } from "@/lib/infosManquantes";
 import { addDays, localDateStr } from "@/lib/dates";
 import { STATUTS, STATUT_COLORS } from "@/lib/constants";
@@ -400,7 +401,15 @@ export default function DashboardView({
   // date (typiquement Programme envoyé / Demande d'infos sans estimation)
   // sont classés après, par ancienneté de silence décroissante.
   const dateTriRelance = (c: Client) => c.date_debut || c.kommo_sejour_debut_estime || "9999-99-99";
-  const staleProspects = clients.filter(prospectRelanceUrgente).sort((a, b) => {
+  // Une carte prospect qui correspond à un dossier déjà confirmé n'est
+  // pas à relancer : la personne a réservé, c'est un doublon que
+  // personne n'a encore fusionné (voir lib/doublonsKommo.ts). Elle
+  // sortait pourtant en tête des relances avec "62 j sans réponse"
+  // (relevé par Mélanie le 2026-12-26, cas Clara THOUVENIN).
+  const doublons = useMemo(() => idsProspectsDoublons(clients), [clients]);
+  const aRelancer = (c: Client) => prospectRelanceUrgente(c) && !doublons.has(c.id);
+
+  const staleProspects = clients.filter(aRelancer).sort((a, b) => {
     const da = dateTriRelance(a);
     const db = dateTriRelance(b);
     if (da !== db) return da.localeCompare(db);
@@ -414,7 +423,9 @@ export default function DashboardView({
   // n'apparaissaient nulle part. Affiché par paquets de 20 et sans jamais
   // montrer le total — demande de Mélanie : un total se lit comme une
   // dette, un paquet de 20 comme une tâche.
-  const reserveProspects = trierProspectsReserve(clients);
+  // Même exclusion que la liste du haut : le dépliant ne doit pas
+  // devenir la planque des doublons écartés juste au-dessus.
+  const reserveProspects = trierProspectsReserve(clients).filter((c) => !doublons.has(c.id));
   const RESERVE_PAS = 20;
 
   // Ouvre la conversation Kommo EN MÊME TEMPS qu'on enregistre la relance.

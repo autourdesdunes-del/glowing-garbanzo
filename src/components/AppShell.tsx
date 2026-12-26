@@ -50,9 +50,12 @@ import {
 } from "@/lib/resa";
 import { localDateStr } from "@/lib/dates";
 import { deaccent } from "@/lib/deaccent";
-import { CLIENT_STATUTS, PROSPECT_STATUTS, STATUT_COLORS } from "@/lib/constants";
+import { normPhone } from "@/lib/duplicates";
+import { planifierFusion, type FicheFusion } from "@/lib/fusionProspect";
+import { CLIENT_STATUTS, CONFIRME_AILLEURS, PROSPECT_STATUTS, STATUT_COLORS } from "@/lib/constants";
 import ClientDetail from "@/components/ClientDetail";
 import DashboardView from "@/components/DashboardView";
+import DoublonProspectBadge from "@/components/DoublonProspectBadge";
 import GlobalSearch from "@/components/GlobalSearch";
 import PipelineView from "@/components/PipelineView";
 import ProspectSummaryModal from "@/components/ProspectSummaryModal";
@@ -877,7 +880,12 @@ function AppShellInner({
         // colonne du Kanban ne permettait de faire glisser un prospect
         // stagnant vers ce statut — seul Kommo pouvait le déclencher
         // automatiquement, aucun moyen manuel n'existait dans l'app.
-        ? [...PROSPECT_STATUTS, "Client perdu"]
+        // CONFIRME_AILLEURS n'appartient volontairement ni à
+        // PROSPECT_STATUTS ni à CLIENT_STATUTS (constants.ts) : sans cet
+        // ajout, une fiche dans ce statut n'apparaît dans AUCUN onglet et
+        // sa fiche reste blanche quand on l'ouvre — invisible au lieu
+        // d'être simplement sortie des listes actives.
+        ? [...PROSPECT_STATUTS, "Client perdu", CONFIRME_AILLEURS]
         : [prospectsSub]
       : CLIENT_STATUTS;
   // Mémoïsé sur [clients, mode, prospectsSub] plutôt que sur activeStatuts
@@ -895,18 +903,39 @@ function AppShellInner({
   // rendu au lieu d'une fois par client (normalize NFD + regex répété
   // ~1150 fois par frappe sinon).
   const deaccentedQuery = useMemo(() => deaccent(query.toLowerCase()), [query]);
+  // La recherche ne portait que sur le nom : une carte prospect restée
+  // nommée "Lead #25248470" (le nom par défaut de Kommo) était donc
+  // introuvable, y compris en tapant le numéro de la cliente — la
+  // conseillère ne pouvait même pas l'ouvrir pour la supprimer (relevé
+  // par Mélanie le 2026-12-26). On cherche aussi par téléphone, pseudo
+  // Instagram et numéro de lead Kommo. Les chiffres tapés sont comparés
+  // aux chiffres du numéro, pour que "0633647380" trouve "+33633647380".
+  const chiffresQuery = useMemo(() => query.replace(/\D/g, ""), [query]);
   const filtered = useMemo(
     () =>
       scoped
-        .filter((c) => deaccent((c.nom || "").toLowerCase()).includes(deaccentedQuery))
+        .filter((c) => {
+          if (!deaccentedQuery) return true;
+          if (deaccent((c.nom || "").toLowerCase()).includes(deaccentedQuery)) return true;
+          for (const p of [c.pseudo_contact, c.pseudo_contact_2, c.pseudo_contact_secondaire]) {
+            if (p && deaccent(p.toLowerCase()).includes(deaccentedQuery)) return true;
+          }
+          if (chiffresQuery.length >= 4) {
+            for (const t of [c.telephone, c.telephone_2]) {
+              if (t && normPhone(t).includes(chiffresQuery)) return true;
+            }
+            if (String(c.kommo_lead_id || "").includes(chiffresQuery)) return true;
+          }
+          return false;
+        })
         .filter((c) => !tagFilter || (c.tags || []).includes(tagFilter)),
-    [scoped, deaccentedQuery, tagFilter]
+    [scoped, deaccentedQuery, chiffresQuery, tagFilter]
   );
   const selected = useMemo(() => clients.find((c) => c.id === selectedId) || null, [clients, selectedId]);
 
   const openClient = (id: string) => {
     const c = clients.find((cl) => cl.id === id);
-    setMode(c && PROSPECT_STATUTS.includes(c.statut) ? "prospects" : "team");
+    setMode(c && (PROSPECT_STATUTS.includes(c.statut) || c.statut === CONFIRME_AILLEURS) ? "prospects" : "team");
     setProspectsSub("toutes");
     setSelectedId(id);
   };
@@ -1688,59 +1717,41 @@ function AppShellInner({
     // fiche gardée.
     setAllReservations((prev) => prev.map((r) => (r.client_id === idRetire ? { ...r, client_id: idGarde } : r)));
 
-    const completion: Partial<Client> = {};
-    if (!garde.telephone && retire.telephone) completion.telephone = retire.telephone;
-    if (!garde.email && retire.email) completion.email = retire.email;
-    if (!garde.hotel && retire.hotel) completion.hotel = retire.hotel;
-    if (!garde.chambre && retire.chambre) completion.chambre = retire.chambre;
-    if (!garde.pseudo_contact && retire.pseudo_contact) completion.pseudo_contact = retire.pseudo_contact;
-    if (!garde.ages_enfants && retire.ages_enfants) completion.ages_enfants = retire.ages_enfants;
-    if (!garde.ages_bebes && retire.ages_bebes) completion.ages_bebes = retire.ages_bebes;
-    if (!garde.ages_ados && retire.ages_ados) completion.ages_ados = retire.ages_ados;
-    if (!garde.date_debut && retire.date_debut) completion.date_debut = retire.date_debut;
-    if (!garde.date_fin && retire.date_fin) completion.date_fin = retire.date_fin;
-    if (!garde.kommo_contact_id && retire.kommo_contact_id) completion.kommo_contact_id = retire.kommo_contact_id;
-    if (!garde.kommo_lead_id && retire.kommo_lead_id) completion.kommo_lead_id = retire.kommo_lead_id;
-    if (!garde.adultes && retire.adultes) completion.adultes = retire.adultes;
-    if (!garde.enfants && retire.enfants) completion.enfants = retire.enfants;
-    if (!garde.bebes && retire.bebes) completion.bebes = retire.bebes;
-    if (retire.passeport_photos?.length) {
-      completion.passeport_photos = Array.from(
-        new Set([...(garde.passeport_photos || []), ...retire.passeport_photos])
-      );
-    }
-
+    // Le plan de fusion vit dans lib/fusionProspect.ts, partagé avec le
+    // script de nettoyage et le webhook : une seule règle sur ce qui se
+    // recopie (contact, lien Kommo, résumé et historique de relances) et
+    // ce qui ne bouge jamais (activités, paiements, statuts du dossier
+    // gardé). Les champs déjà remplis côté fiche gardée sont intouchés.
     const monPrenom = teamProfiles.find((p) => p.id === userId)?.prenom || "";
-    const dateFusion = localDateStr(new Date());
-    completion.commentaires = [
-      garde.commentaires,
-      `🔀 Fusionné avec la fiche de "${retire.nom}" le ${dateFusion} par ${monPrenom}.`,
-    ]
-      .filter(Boolean)
-      .join("\n");
-    completion.doublon_traite = true;
-    if (garde.doublon_possible_id === idRetire) completion.doublon_possible_id = null;
+    // Sens de la fusion : la fiche RETIRÉE alimente la fiche GARDÉE.
+    const planAppliquer = planifierFusion(
+      retire as unknown as FicheFusion,
+      garde as unknown as FicheFusion,
+      { auteur: monPrenom, dateStr: localDateStr(new Date()) }
+    );
 
-    await updateClientById(idGarde, completion);
-
-    // Pas de updateClientById(idRetire, { statut: "Client annulé" }) ici :
-    // son cascade "annule aussi les réservations du client" lit
-    // allReservations depuis la fermeture (closure) de ce rendu, qui ne
-    // reflète pas encore le setAllReservations plus haut (un setState ne
-    // met pas à jour une variable déjà capturée dans l'exécution en
-    // cours) — il verrait donc encore les réservations qu'on vient de
-    // basculer vers idGarde et les annulerait par erreur. On met donc à
-    // jour idRetire directement, sans passer par ce cascade.
-    const retirePatch: Partial<Client> = {
-      statut: "Client annulé",
-      doublon_traite: true,
-      commentaires: [retire.commentaires, `🔀 Fusionné dans la fiche de "${garde.nom}" — voir cette fiche.`]
-        .filter(Boolean)
-        .join("\n"),
-    };
+    // L'ordre compte : kommo_lead_id et kommo_contact_id portent un index
+    // unique (migration 0027), la fiche retirée doit les relâcher avant
+    // que la fiche gardée les reprenne.
+    const retirePatch = planAppliquer.patchProspect as Partial<Client>;
     setClients((prev) => prev.map((c) => (c.id === idRetire ? { ...c, ...retirePatch } : c)));
     const { error: errRetire } = await supabase.from("clients").update(retirePatch).eq("id", idRetire);
-    if (errRetire) toast("Échec de la mise à jour de la fiche retirée.");
+    if (errRetire) {
+      toast("Échec de la mise à jour de la fiche retirée.");
+      return;
+    }
+
+    await updateClientById(idGarde, planAppliquer.patchClient as Partial<Client>);
+
+    // Journal : de quoi annuler la fusion si elle s'avère fausse.
+    await supabase.from("fusions_doublons").insert({
+      prospect_id: idRetire,
+      client_id: idGarde,
+      champs_copies: planAppliquer.champsCopies,
+      prospect_avant: planAppliquer.prospectAvant,
+      origine: "app",
+      auteur: monPrenom,
+    });
 
     toast(`Fiches fusionnées : "${retire.nom}" a été rattaché à "${garde.nom}".`);
     await refreshAll({ planningLoaded, suivisLoaded, modifsLoaded, remarquesLoaded, isDirection });
@@ -3438,6 +3449,7 @@ function AppShellInner({
               onUpdateClient={updateClientById}
               clients={clients}
               onDeleteClient={deleteClient}
+              onFusionner={fusionnerClients}
               onOpenClient={openClient}
               defaultStatut="Prospect"
             />
@@ -3479,6 +3491,7 @@ function AppShellInner({
                 onUpdateClient={updateClientById}
                 clients={clients}
                 onDeleteClient={deleteClient}
+                onFusionner={fusionnerClients}
                 onOpenClient={openClient}
                 defaultStatut="Client confirmé"
               />
@@ -3513,8 +3526,14 @@ function AppShellInner({
               statuts={activeStatuts}
               groupBy="timing"
               onUpdateStatut={(id, statut) => updateClientById(id, { statut })}
+              // openClient, pas setSelectedId seul : il remet le mode et le
+              // sous-onglet sur ceux du statut de la fiche. Sans ça,
+              // ouvrir depuis le Kanban une carte dont le statut n'est pas
+              // celui du sous-onglet courant sélectionnait bien la fiche
+              // mais n'affichait rien — activeStatuts ne la contient pas
+              // (le "la page ne m'affiche pas la fiche" de Mélanie).
               onOpenClient={(id) => {
-                setSelectedId(id);
+                openClient(id);
                 setTeamView("liste");
               }}
             />
@@ -3627,6 +3646,13 @@ function AppShellInner({
                 >
                   ‹ Retour à la liste
                 </button>
+                <DoublonProspectBadge
+                  client={selected}
+                  clients={clients}
+                  onOpenClient={openClient}
+                  onFusionner={fusionnerClients}
+                  onPasUnDoublon={(id) => updateClientById(id, { doublon_traite: true })}
+                />
                 <ClientDetail
                   key={selected.id}
                   client={selected}

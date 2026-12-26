@@ -57,8 +57,21 @@ export function cleanKommoName(raw: string): string {
 // resynchro automatique, seulement complété quand il est vide/provisoire.
 export function nomSembleComplet(nom: string | null | undefined): boolean {
     if (!nom) return false;
-    if (/^(Lead|Contact) Kommo #/.test(nom)) return false;
+    if (nomProvisoire(nom)) return false;
     return nom.trim().split(/\s+/).length >= 2;
+}
+
+// Un nom de carte qui ne désigne personne. Deux familles : celle que ce
+// code pose lui-même ("Lead Kommo #123") et celle que Kommo donne par
+// défaut à un lead jamais renommé ("Lead #25248470" — 588 des 600
+// derniers événements). La seconde manquait : comptée comme un "nom
+// complet" (deux mots), elle n'était jamais resynchronisée, la carte
+// restait nommée "Lead #xxx" et la recherche par nom ne la trouvait
+// jamais (relevé par Mélanie le 2026-12-26).
+export function nomProvisoire(nom: string | null | undefined): boolean {
+    const n = (nom || "").trim();
+    if (!n) return true;
+    return /^(lead|contact|deal|сделка)\s*(kommo)?\s*#\s*\d+$/i.test(n);
 }
 
 // Correspondance entre les étapes du pipeline Kommo (compte
@@ -140,4 +153,42 @@ export function extractCustomFieldValue(
     const values = asArray(field.values);
     const first = values[0]?.value;
     return typeof first === "string" ? first : undefined;
+}
+
+// Le payload du webhook Salesbot ("message reçu") porte le contact
+// complet du lead, mais à trois endroits selon les cas :
+// additional_data.main_contact_phones, additional_data.main_contact
+// .all_phones, ou additional_data.contacts[].all_phones. Le code ne
+// lisait que le premier — vide sur 261 des 600 derniers événements —, si
+// bien qu'aucun rapprochement par téléphone n'était tenté et qu'une
+// carte prospect était créée en doublon du dossier confirmé (relevé le
+// 2026-12-26). On regarde donc les trois.
+export type PayloadKommoAdditionalData = {
+  name?: string;
+  main_contact?: { id?: number; name?: string; all_phones?: { simple_value?: string } };
+  main_contact_phones?: { simple_value?: string };
+  contacts?: { id?: number; name?: string; all_phones?: { simple_value?: string } }[];
+};
+
+export function contactDuPayload(additionalData: unknown): {
+  telephone: string;
+  contactId: number | null;
+  nomContact: string;
+  nomLead: string;
+} {
+  const ad = (additionalData || {}) as PayloadKommoAdditionalData;
+  const contacts = [ad.main_contact, ...(ad.contacts || [])].filter(Boolean) as NonNullable<
+    PayloadKommoAdditionalData["main_contact"]
+  >[];
+  const telephone =
+    ad.main_contact_phones?.simple_value ||
+    contacts.map((c) => c.all_phones?.simple_value).find((t) => !!t && t.replace(/\D/g, "").length >= 6) ||
+    "";
+  const avecId = contacts.find((c) => c.id);
+  return {
+    telephone: telephone || "",
+    contactId: avecId?.id ?? null,
+    nomContact: cleanKommoName(avecId?.name || ""),
+    nomLead: cleanKommoName(typeof ad.name === "string" ? ad.name : ""),
+  };
 }

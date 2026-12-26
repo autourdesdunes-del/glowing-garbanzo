@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Client } from "@/lib/types";
+import { indiceCanal } from "@/lib/canal";
 import { CANAL_A_PRECISER, PROSPECT_STATUTS, STATUT_COLORS } from "@/lib/constants";
 import { todayStr } from "@/lib/dates";
 import { joursSansReponseProspect, prospectStagnant, urgenceProspect } from "@/lib/resa";
@@ -194,9 +195,11 @@ function ClientCard({
       )}
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-neutral-400">
         {/* "À préciser" se voit, pour appeler la correction — c'est
-            tout l'intérêt de ne plus écrire "WhatsApp" par défaut. */}
+            tout l'intérêt de ne plus écrire "WhatsApp" par défaut. Sans
+            numéro de téléphone, l'indice penche vers Instagram. */}
         <span className={c.canal === CANAL_A_PRECISER ? "rounded bg-amber-100 px-1 text-amber-800" : ""}>
           {c.canal}
+          {indiceCanal(c) ? ` · ${indiceCanal(c)}` : ""}
         </span>
         {c.telephone && <span>{c.telephone}</span>}
         {c.kommo_lead_id && (

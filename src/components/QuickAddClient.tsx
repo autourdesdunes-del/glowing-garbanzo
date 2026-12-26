@@ -9,7 +9,7 @@ import HebergementSection from "@/components/clientSteps/HebergementSection";
 import { AgeChips, parseAges } from "@/components/clientSteps/ContactStepPrimitives";
 import PassportPhotosUpload from "@/components/PassportPhotosUpload";
 import DuplicateClientModal from "@/components/DuplicateClientModal";
-import { CANAUX, RELATIONS } from "@/lib/constants";
+import { CANAL_A_PRECISER, CANAUX, RELATIONS } from "@/lib/constants";
 import {
   CatalogueItem,
   CatalogueOption,
@@ -471,7 +471,9 @@ export default function QuickAddClient({
         const created = await onCreate({
           nom: nomDraft.trim(),
           telephone: (answers.telephone || "").trim(),
-          canal: "WhatsApp",
+          // Pas de canal par défaut : l'étape juste après le demande.
+          // "WhatsApp" écrit d'office finissait par rester (migration 0240).
+          canal: CANAL_A_PRECISER,
           statut: defaultStatut,
         });
         if (!created) return;

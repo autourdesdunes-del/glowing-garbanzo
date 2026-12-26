@@ -22,9 +22,13 @@ import {
 // Le cron ne corrige rien, il constate — le bandeau rouge du tableau de
 // bord lit integration_sante (migration 0239).
 
-// Le compte reçoit des changements d'étape tous les jours ouvrés. Trois
-// jours de silence complet, c'est une panne, pas un creux d'activité.
-const SILENCE_ETAPES_JOURS = 3;
+// Le compte reçoit des changements d'étape tous les jours. 24 h de
+// silence complet valent alerte (demande de Mélanie, 2026-12-26) :
+// Kommo coupe un webhook de lui-même dès qu'il juge une réponse
+// invalide — c'est ce qu'il a fait le 2026-09-30, sans que rien ne le
+// dise pendant trois mois. On veut le voir le lendemain, pas le
+// trimestre suivant.
+const SILENCE_ETAPES_HEURES = 24;
 
 export async function GET(request: Request) {
   const auth = request.headers.get("authorization");
@@ -55,8 +59,8 @@ export async function GET(request: Request) {
     .maybeSingle();
 
   const le = dernier?.created_at ? new Date(dernier.created_at) : null;
-  const jours = le ? Math.floor((Date.now() - le.getTime()) / 86400000) : null;
-  const webhookOk = jours !== null && jours < SILENCE_ETAPES_JOURS;
+  const heures = le ? (Date.now() - le.getTime()) / 3600000 : null;
+  const webhookOk = heures !== null && heures < SILENCE_ETAPES_HEURES;
   await noterSante(
     admin,
     SANTE_KOMMO_WEBHOOK_ETAPES,
@@ -64,8 +68,8 @@ export async function GET(request: Request) {
     webhookOk
       ? ""
       : `Aucun changement d'étape reçu depuis ${
-          le ? le.toLocaleDateString("fr-FR") : "toujours"
-        }. À réenregistrer dans Kommo : Paramètres → Intégrations → l'intégration privée → onglet Webhooks.`
+          le ? le.toLocaleString("fr-FR") : "toujours"
+        }. Kommo a probablement coupé le webhook ("Webhook disabled due to an invalid response") : Paramètres → Webhooks, puis réactiver.`
   );
 
   return Response.json({ api, webhookEtapes: { ok: webhookOk, dernier: dernier?.created_at ?? null } });

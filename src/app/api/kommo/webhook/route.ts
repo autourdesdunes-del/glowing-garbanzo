@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetchAll";
 import { fetchKommoLeadContactInfo, fetchKommoUnsortedCanal } from "@/lib/kommoApi";
@@ -131,22 +132,30 @@ export async function POST(request: Request) {
       .select("id")
       .single();
 
-  try {
-        const clientId = await processKommoEvent(admin, payload, eventType);
-        if (clientId && logRow) {
-                await admin.from("kommo_webhook_events").update({ client_id: clientId }).eq("id", logRow.id);
+  // Le traitement part APRÈS la réponse (next/server `after`). Kommo a
+  // désactivé ce webhook le 2026-09-30 avec "Webhook disabled due to an
+  // invalid response", et il n'a plus rien émis pendant trois mois : le
+  // traitement était fait avant de répondre, or il appelle l'API Kommo et
+  // relit toute la table clients (2 400+ lignes, plusieurs allers-retours)
+  // — plusieurs secondes par événement, bien au-delà de ce que Kommo
+  // tolère. L'enregistrement du payload, lui, reste synchrone : même si la
+  // suite échoue, l'événement est en base et le healthcheck le voit.
+  after(async () => {
+        try {
+                const clientId = await processKommoEvent(admin, payload, eventType);
+                if (clientId && logRow) {
+                        await admin.from("kommo_webhook_events").update({ client_id: clientId }).eq("id", logRow.id);
+                }
+        } catch (err) {
+                if (logRow) {
+                        await admin
+                          .from("kommo_webhook_events")
+                          .update({ error: String(err instanceof Error ? err.message : err) })
+                          .eq("id", logRow.id);
+                }
         }
-  } catch (err) {
-        if (logRow) {
-                await admin
-                  .from("kommo_webhook_events")
-                  .update({ error: String(err instanceof Error ? err.message : err) })
-                  .eq("id", logRow.id);
-        }
-  }
+  });
 
-  // Toujours répondre 200 rapidement : Kommo désactive un webhook qui
-  // échoue ou traîne trop souvent.
   return new Response("ok", { status: 200 });
 }
 

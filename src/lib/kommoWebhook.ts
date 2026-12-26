@@ -1,3 +1,4 @@
+import { CANAL_A_PRECISER } from "./constants";
 // Décodage des payloads webhook Kommo. Kommo envoie du
 // application/x-www-form-urlencoded avec des clés en notation crochets
 // (ex: "leads[status][0][id]=123"), qu'il faut reconstruire en objet
@@ -86,6 +87,11 @@ export const KOMMO_STATUS_MAP: Record<number, { nom: string; statutCrm: string }
       109792995: { nom: "Demande d'infos envoyée", statutCrm: "Demande d'infos envoyée" },
       142: { nom: "Réservé", statutCrm: "Client confirmé" },
       143: { nom: "Client perdu", statutCrm: "Client perdu" },
+      // Étape ajoutée côté Kommo après la table d'origine : sans elle, un
+      // lead posé là n'était jamais rattrapé et sa fiche restait
+      // "Prospect", donc relancée indéfiniment (demande de Mélanie,
+      // 2026-12-26).
+      111067379: { nom: "Client annulé", statutCrm: "Client annulé" },
 };
 
 // Sens inverse (écriture CRM → Kommo) : un statut CRM ne pointe jamais vers
@@ -165,16 +171,44 @@ export function extractCustomFieldValue(
 // 2026-12-26). On regarde donc les trois.
 export type PayloadKommoAdditionalData = {
   name?: string;
-  main_contact?: { id?: number; name?: string; all_phones?: { simple_value?: string } };
+  main_contact?: ContactKommo;
   main_contact_phones?: { simple_value?: string };
-  contacts?: { id?: number; name?: string; all_phones?: { simple_value?: string } }[];
+  contacts?: ContactKommo[];
 };
+
+// custom_fields_values est un OBJET indexé par code de champ côté
+// Salesbot ({ username: { simple_value } }), pas le tableau que rend
+// l'API v4 — les deux formes existent selon la source.
+type ContactKommo = {
+  id?: number;
+  name?: string;
+  all_phones?: { simple_value?: string };
+  custom_fields_values?: Record<string, { simple_value?: string }> | null;
+};
+
+// Déduit le canal du contact Kommo : un téléphone, c'est WhatsApp ; un
+// pseudo Instagram (champ "username"), c'est Instagram ; sinon on le dit
+// (règle de Mélanie, 2026-12-26). Le champ username existe bien dans les
+// payloads mais Kommo ne le remplit jamais aujourd'hui (0 fois sur 1000
+// messages relus) : la branche Instagram est donc écrite pour le jour où
+// il le sera, et en attendant ces contacts tombent honnêtement sur
+// "À préciser" au lieu d'être étiquetés WhatsApp à tort.
+export function canalDuContact(contact: {
+  telephone?: string;
+  username?: string;
+}): string {
+  if (contact.username && contact.username.trim()) return "Instagram";
+  if (contact.telephone && contact.telephone.replace(/\D/g, "").length >= 6) return "WhatsApp";
+  return CANAL_A_PRECISER;
+}
 
 export function contactDuPayload(additionalData: unknown): {
   telephone: string;
   contactId: number | null;
   nomContact: string;
   nomLead: string;
+  username: string;
+  canal: string;
 } {
   const ad = (additionalData || {}) as PayloadKommoAdditionalData;
   const contacts = [ad.main_contact, ...(ad.contacts || [])].filter(Boolean) as NonNullable<
@@ -185,10 +219,16 @@ export function contactDuPayload(additionalData: unknown): {
     contacts.map((c) => c.all_phones?.simple_value).find((t) => !!t && t.replace(/\D/g, "").length >= 6) ||
     "";
   const avecId = contacts.find((c) => c.id);
+  const username =
+    contacts
+      .map((c) => c.custom_fields_values?.username?.simple_value)
+      .find((v) => !!v && v.trim()) || "";
   return {
     telephone: telephone || "",
     contactId: avecId?.id ?? null,
     nomContact: cleanKommoName(avecId?.name || ""),
     nomLead: cleanKommoName(typeof ad.name === "string" ? ad.name : ""),
+    username: username.trim(),
+    canal: canalDuContact({ telephone, username }),
   };
 }

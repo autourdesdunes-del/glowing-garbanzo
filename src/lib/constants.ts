@@ -41,7 +41,12 @@ export const STATUTS: string[] = [...PROSPECT_STATUTS, ...CLIENT_STATUTS];
 // CLIENT_STATUTS, volontairement) sans jamais se faire passer pour la
 // vraie fiche confirmée que l'employée aura créée séparément.
 export const CONFIRME_AILLEURS = "Confirmé ailleurs";
-export const CANAUX = ["Instagram", "WhatsApp", "TikTok", "Email", "Autre"] as const;
+// "À préciser" : le canal n'a pas pu être déduit (contact Kommo sans
+// téléphone ni pseudo). Volontairement visible sur la carte plutôt que
+// masqué derrière un "WhatsApp" par défaut qui était faux une fois sur
+// deux (migration 0240).
+export const CANAL_A_PRECISER = "À préciser";
+export const CANAUX = ["Instagram", "WhatsApp", "TikTok", "Email", "Autre", CANAL_A_PRECISER] as const;
 export const RELATIONS = [
   "Bouche à oreille",
   "Instagram",

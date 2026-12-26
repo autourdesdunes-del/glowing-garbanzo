@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Client } from "@/lib/types";
-import { PROSPECT_STATUTS, STATUT_COLORS } from "@/lib/constants";
+import { CANAL_A_PRECISER, PROSPECT_STATUTS, STATUT_COLORS } from "@/lib/constants";
 import { todayStr } from "@/lib/dates";
 import { joursSansReponseProspect, prospectStagnant, urgenceProspect } from "@/lib/resa";
 
@@ -193,7 +193,11 @@ function ClientCard({
         <div className="font-amounts mt-1 text-xs text-neutral-400">{fmtDate(c.date_debut)}</div>
       )}
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-neutral-400">
-        <span>{c.canal}</span>
+        {/* "À préciser" se voit, pour appeler la correction — c'est
+            tout l'intérêt de ne plus écrire "WhatsApp" par défaut. */}
+        <span className={c.canal === CANAL_A_PRECISER ? "rounded bg-amber-100 px-1 text-amber-800" : ""}>
+          {c.canal}
+        </span>
         {c.telephone && <span>{c.telephone}</span>}
         {c.kommo_lead_id && (
           <a

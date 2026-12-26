@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchAllRows } from "@/lib/supabase/fetchAll";
 import {
@@ -10,7 +11,7 @@ import {
 import { addKommoLeadNote, updateKommoLeadStatus } from "@/lib/kommoApi";
 import { extractProspectInfoFromMessage, KommoExtractedInfo } from "@/lib/kommoExtraction";
 import { localDateStr } from "@/lib/dates";
-import { PROSPECT_STATUTS } from "@/lib/constants";
+import { CANAL_A_PRECISER, PROSPECT_STATUTS } from "@/lib/constants";
 import { normPhone } from "@/lib/duplicates";
 import { fusionnerDoublonsSurs } from "@/lib/fusionDoublonsServeur";
 
@@ -205,31 +206,39 @@ export async function POST(request: Request) {
     .select("id")
     .single();
 
-  try {
-    const clientId = await processMessage(admin, payload);
-    if (clientId && logRow) {
-      await admin.from("kommo_webhook_events").update({ client_id: clientId }).eq("id", logRow.id);
-    }
-    // Si cette carte prospect a un dossier confirmé évident en face, on
-    // la fusionne tout de suite plutôt que d'attendre qu'une conseillère
-    // la voie — c'est ce message-ci qui la faisait remonter dans les
-    // relances (demande de Mélanie, 2026-12-26). Best-effort : un échec
-    // ici ne doit jamais faire rater le message lui-même.
-    if (clientId) {
-      try {
-        await fusionnerDoublonsSurs(admin, { prospectId: clientId });
-      } catch (e) {
-        console.error("Kommo message: fusion automatique échouée", clientId, e);
+  // Tout le traitement part APRÈS la réponse (next/server `after`) :
+  // extraction IA, relecture de toute la table clients, fusion des
+  // doublons — plusieurs secondes. Kommo coupe un webhook qui traîne,
+  // c'est exactement ce qu'il a fait au webhook "changement d'étape" le
+  // 2026-09-30 ("Webhook disabled due to an invalid response"). Celui-ci
+  // n'a tenu que parce qu'il était plus léger ; la fusion automatique
+  // ajoutée le 2026-12-26 l'aurait fait basculer à son tour.
+  after(async () => {
+    try {
+      const clientId = await processMessage(admin, payload);
+      if (clientId && logRow) {
+        await admin.from("kommo_webhook_events").update({ client_id: clientId }).eq("id", logRow.id);
+      }
+      // Si cette carte prospect a un dossier confirmé évident en face, on
+      // la fusionne tout de suite plutôt que d'attendre qu'une conseillère
+      // la voie — c'est ce message-ci qui la faisait remonter dans les
+      // relances (demande de Mélanie, 2026-12-26).
+      if (clientId) {
+        try {
+          await fusionnerDoublonsSurs(admin, { prospectId: clientId });
+        } catch (e) {
+          console.error("Kommo message: fusion automatique échouée", clientId, e);
+        }
+      }
+    } catch (err) {
+      if (logRow) {
+        await admin
+          .from("kommo_webhook_events")
+          .update({ error: String(err instanceof Error ? err.message : err) })
+          .eq("id", logRow.id);
       }
     }
-  } catch (err) {
-    if (logRow) {
-      await admin
-        .from("kommo_webhook_events")
-        .update({ error: String(err instanceof Error ? err.message : err) })
-        .eq("id", logRow.id);
-    }
-  }
+  });
 
   return new Response("ok", { status: 200 });
 }
@@ -246,7 +255,7 @@ async function processMessage(
 
   const nowIso = new Date().toISOString();
   const SELECT_FIELDS =
-    "id, nom, telephone, kommo_contact_id, statut, kommo_lead_id, kommo_resume, kommo_sejour_debut_estime, kommo_sejour_fin_estime, kommo_hotel_estime, kommo_nb_adultes_estime, kommo_nb_enfants_estime, kommo_ages_enfants_estime, kommo_activites_interet, kommo_activites_a_eviter, kommo_programme_envoye_resume, kommo_etape_detectee, kommo_premier_echange_le, kommo_demande_infos_envoyee_le";
+    "id, nom, telephone, canal, pseudo_contact, kommo_contact_id, statut, kommo_lead_id, kommo_resume, kommo_sejour_debut_estime, kommo_sejour_fin_estime, kommo_hotel_estime, kommo_nb_adultes_estime, kommo_nb_enfants_estime, kommo_ages_enfants_estime, kommo_activites_interet, kommo_activites_a_eviter, kommo_programme_envoye_resume, kommo_etape_detectee, kommo_premier_echange_le, kommo_demande_infos_envoyee_le";
 
   let query = admin.from("clients").select(SELECT_FIELDS);
   query = leadId ? query.eq("kommo_lead_id", leadId) : query.eq("kommo_contact_id", contactId);
@@ -308,6 +317,10 @@ async function processMessage(
           nom,
           statut: "Prospect",
           telephone,
+          // Déduit du contact Kommo, jamais "WhatsApp" par défaut : voir
+          // canalDuContact() et la migration 0240.
+          canal: duPayload.canal,
+          ...(duPayload.username ? { pseudo_contact: duPayload.username } : {}),
           kommo_lead_id: leadId,
           kommo_contact_id: contactIdPayload,
           kommo_pipeline_status_id: status?.id ?? null,
@@ -357,6 +370,12 @@ async function processMessage(
   if (nomKommo && !nomProvisoire(nomKommo) && nomProvisoire(existing.nom)) rafraichi.nom = nomKommo;
   if (duLead.telephone && !existing.telephone) rafraichi.telephone = duLead.telephone;
   if (duLead.contactId && !existing.kommo_contact_id) rafraichi.kommo_contact_id = duLead.contactId;
+  if (duLead.username && !existing.pseudo_contact) rafraichi.pseudo_contact = duLead.username;
+  // Le canal se précise dès que Kommo donne enfin un signal, jamais dans
+  // l'autre sens : un canal choisi par l'équipe n'est pas réécrasé.
+  if (duLead.canal !== CANAL_A_PRECISER && existing.canal === CANAL_A_PRECISER) {
+    rafraichi.canal = duLead.canal;
+  }
   if (Object.keys(rafraichi).length > 0) {
     // Le contact Kommo porte un index unique (migration 0027) : s'il est
     // déjà sur une autre fiche, on garde au moins le reste plutôt que de

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Client } from "@/lib/types";
 import {
   classerProspect,
+  estClientPerdu,
   estConfirme,
   estCoteProspect,
   fenetreSejour,
@@ -43,17 +44,18 @@ export default function DoublonProspectBadge({
     const confirmes = fiches.filter(estConfirme);
     const moi = client as unknown as FicheDoublon;
 
-    // Sur une carte prospect : on cherche son dossier confirmé.
-    if (estCoteProspect(moi)) {
-      const v = classerProspect(moi, confirmes);
+    // Sur une carte prospect ou une fiche "Client perdu" : on cherche
+    // son dossier confirmé.
+    if (estCoteProspect(moi) || estClientPerdu(moi)) {
+      const v = classerProspect(moi, confirmes, { inclurePerdus: true });
       if (v.action === "ignorer" || !v.cible) return null;
       return { prospect: moi, confirme: v.cible, raisons: v.raisons, motif: v.motif, sur: "prospect" as const };
     }
     // Sur un dossier confirmé : on cherche la carte prospect restée ouverte.
     if (estConfirme(moi)) {
       for (const f of fiches) {
-        if (!estCoteProspect(f)) continue;
-        const v = classerProspect(f, confirmes);
+        if (!estCoteProspect(f) && !estClientPerdu(f)) continue;
+        const v = classerProspect(f, confirmes, { inclurePerdus: true });
         if (v.cible?.id !== moi.id) continue;
         if (v.action === "ignorer") continue;
         return { prospect: f, confirme: moi, raisons: v.raisons, motif: v.motif, sur: "confirme" as const };
@@ -73,7 +75,7 @@ export default function DoublonProspectBadge({
         Doublon possible —{" "}
         {sur === "prospect"
           ? "cette personne a déjà un dossier confirmé"
-          : "une carte prospect de cette personne est encore ouverte"}
+          : "une autre fiche de cette personne est encore ouverte"}
       </div>
       <button
         type="button"
@@ -91,9 +93,9 @@ export default function DoublonProspectBadge({
       {confirmation ? (
         <div className="mt-2 rounded-md bg-white/70 p-2">
           <p className="text-amber-900">
-            La carte prospect « {prospect.nom} » sera archivée et son historique rattaché au dossier
-            de « {confirme.nom} ». Les activités, paiements et statuts du dossier confirmé ne
-            changent pas.
+            La fiche « {prospect.nom} » sera archivée et son historique rattaché au dossier de
+            « {confirme.nom} ». Les activités, paiements et statuts du dossier confirmé ne changent
+            pas.
           </p>
           <div className="mt-2 flex gap-2">
             <button

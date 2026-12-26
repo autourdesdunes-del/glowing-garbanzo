@@ -105,10 +105,23 @@ export type PlanFusion = {
 export function planifierFusion(
   prospect: FicheFusion,
   client: FicheFusion,
-  opts: { auteur?: string; dateStr: string }
+  opts: {
+    auteur?: string;
+    dateStr: string;
+    /**
+     * Champs à ne PAS recopier, même si le dossier gardé est vide.
+     * Sert aux dossiers qu'on veut laisser strictement en l'état — le
+     * dossier de groupe « Véronique MAGNAN (groupe Vincent XIMENEZ) »,
+     * par exemple, ne doit pas hériter des dates de séjour d'une fiche
+     * individuelle (demande de Mélanie, 2026-12-26).
+     */
+    champsExclus?: readonly string[];
+  }
 ): PlanFusion {
+  const exclus = new Set(opts.champsExclus ?? []);
   const champsCopies: Record<string, unknown> = {};
   for (const champ of CHAMPS_RECOPIES) {
+    if (exclus.has(champ)) continue;
     if (estVide(client[champ]) && !estVide(prospect[champ])) {
       champsCopies[champ] = prospect[champ];
     }

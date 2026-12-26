@@ -51,6 +51,18 @@ export function estConfirme(f: { statut: string }): boolean {
   return f.statut === "Client confirmé";
 }
 
+// Une fiche abandonnée en cours de route. Elle peut porter le même
+// téléphone qu'un dossier confirmé : c'était la même personne, qui a
+// fini par réserver ailleurs dans le CRM. Vécu avec Eljesa ZENUNI, dont
+// la fiche "Client perdu" portait le lead Kommo pendant que le dossier
+// confirmé, lui, n'en avait aucun. La fusion automatique ne les regarde
+// que si l'appelant le demande explicitement (opts.inclurePerdus) —
+// c'est une extension validée séparément par Mélanie, pas un
+// élargissement silencieux de la règle.
+export function estClientPerdu(f: { statut: string }): boolean {
+  return f.statut === "Client perdu";
+}
+
 function telephones(f: FicheDoublon): string[] {
   return [f.telephone, f.telephone_2]
     .map((t) => normPhone(t))
@@ -178,9 +190,11 @@ const IGNORER: VerdictDoublon = {
 export function classerProspect(
   prospect: FicheDoublon,
   confirmes: FicheDoublon[],
-  opts: { aDesReservations?: boolean } = {}
+  opts: { aDesReservations?: boolean; inclurePerdus?: boolean } = {}
 ): VerdictDoublon {
-  if (!estCoteProspect(prospect)) return IGNORER;
+  const eligible =
+    estCoteProspect(prospect) || (opts.inclurePerdus === true && estClientPerdu(prospect));
+  if (!eligible) return IGNORER;
   // "Ce n'est pas un doublon" déjà répondu par une conseillère : on ne
   // repropose jamais le même rapprochement.
   if (prospect.doublon_traite) {
@@ -291,4 +305,22 @@ export function idsProspectsDoublons(fiches: FicheDoublon[]): Set<string> {
     if (prospectDejaConfirme(f, confirmes)) ids.add(f.id);
   }
   return ids;
+}
+
+/** Les fiches "Client perdu" qui correspondent à un dossier confirmé. */
+export function classerPerdus(
+  fiches: FicheDoublon[],
+  avecReservations: Set<string> = new Set()
+): { fiche: FicheDoublon; verdict: VerdictDoublon }[] {
+  const confirmes = fiches.filter(estConfirme);
+  const out: { fiche: FicheDoublon; verdict: VerdictDoublon }[] = [];
+  for (const f of fiches) {
+    if (!estClientPerdu(f)) continue;
+    const verdict = classerProspect(f, confirmes, {
+      inclurePerdus: true,
+      aDesReservations: avecReservations.has(f.id),
+    });
+    if (verdict.action !== "ignorer") out.push({ fiche: f, verdict });
+  }
+  return out;
 }

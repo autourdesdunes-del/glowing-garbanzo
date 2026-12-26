@@ -3,6 +3,7 @@ import { fetchAllRows } from "@/lib/supabase/fetchAll";
 import {
   classerProspect,
   COLONNES_DOUBLON,
+  estClientPerdu,
   estCoteProspect,
   type FicheDoublon,
 } from "@/lib/doublonsKommo";
@@ -101,8 +102,14 @@ export async function fusionnerDoublonsSurs(
     false
   );
   const confirmes = data.filter((c) => c.statut === "Client confirmé");
+  // Les fiches "Client perdu" entrent dans la passe depuis le
+  // 2026-12-26 : une conversation abandonnée côté Kommo pendant qu'une
+  // conseillère créait le dossier à la main, c'est le même doublon qu'une
+  // carte prospect restée ouverte — 28 cas retrouvés d'un coup, tous avec
+  // le lead Kommo du mauvais côté. Mêmes conditions de sûreté, aucune
+  // indulgence supplémentaire : les cas douteux restent dans le bandeau.
   const candidats = data.filter(
-    (c) => estCoteProspect(c) && (!opts.prospectId || c.id === opts.prospectId)
+    (c) => (estCoteProspect(c) || estClientPerdu(c)) && (!opts.prospectId || c.id === opts.prospectId)
   );
   if (confirmes.length === 0 || candidats.length === 0) {
     return { fusionnees: [], erreurs: [] };
@@ -122,7 +129,10 @@ export async function fusionnerDoublonsSurs(
 
   const out: ResultatFusionAuto = { fusionnees: [], erreurs: [] };
   for (const p of candidats) {
-    const verdict = classerProspect(p, confirmes, { aDesReservations: avecResa.has(p.id) });
+    const verdict = classerProspect(p, confirmes, {
+      aDesReservations: avecResa.has(p.id),
+      inclurePerdus: true,
+    });
     if (verdict.action !== "fusion_sure" || !verdict.cible) continue;
     try {
       await fusionnerUne(admin, p.id, verdict.cible.id);

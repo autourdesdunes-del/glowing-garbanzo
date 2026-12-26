@@ -173,9 +173,26 @@ async function main() {
     return;
   }
 
-  console.log(`\nFusion de ${sures.length} cartes prospect…`);
+  // --leads 123,456 : ne traite que ces leads-là. Sert à valider la
+  // fusion sur quelques cas avant de lancer le reste (demande de
+  // Mélanie : d'abord 5 dossiers, vérifiés dans le CRM).
+  const argLeads = args.find((a) => a.startsWith("--leads="));
+  const filtreLeads = argLeads
+    ? new Set(argLeads.slice("--leads=".length).split(",").map((v) => v.trim()))
+    : null;
+  const aFusionner = filtreLeads
+    ? sures.filter((l) => filtreLeads.has(String(l.prospect.kommo_lead_id)))
+    : sures;
+  if (filtreLeads && aFusionner.length !== filtreLeads.size) {
+    console.log(
+      `\n⚠ ${filtreLeads.size} leads demandés, ${aFusionner.length} retrouvés dans le groupe sûr — rien n'est fusionné.`
+    );
+    return;
+  }
+
+  console.log(`\nFusion de ${aFusionner.length} cartes prospect…`);
   let ok = 0;
-  for (const { prospect, verdict } of sures) {
+  for (const { prospect, verdict } of aFusionner) {
     try {
       await fusionner(prospect.id, verdict.cible!.id);
       ok++;
@@ -183,7 +200,7 @@ async function main() {
       console.log(`  ✗ « ${prospect.nom} » : ${e instanceof Error ? e.message : e}`);
     }
   }
-  console.log(`${ok}/${sures.length} fusionnées. Journal dans la table fusions_doublons.`);
+  console.log(`${ok}/${aFusionner.length} fusionnées. Journal dans la table fusions_doublons.`);
 }
 
 main().catch((e) => {

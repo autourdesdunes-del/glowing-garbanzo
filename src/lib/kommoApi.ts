@@ -20,6 +20,24 @@ function kommoApiBase(): string | null {
     return `https://${subdomain}.kommo.com/api/v4`;
 }
 
+/**
+ * Un appel minimal pour savoir si le jeton est encore valide. Renvoie le
+ * code HTTP, là où kommoFetch avale tout et répond null — c'est
+ * précisément cette confusion entre "jeton mort" et "rien trouvé" qui a
+ * laissé la panne durer trois mois (voir /api/cron/kommo-sante).
+ */
+export async function pingKommoApi(): Promise<{ ok: boolean; status: number | null }> {
+    const base = kommoApiBase();
+    const token = process.env.KOMMO_ACCESS_TOKEN;
+    if (!base || !token) return { ok: false, status: null };
+    try {
+          const res = await fetch(`${base}/account`, { headers: { Authorization: `Bearer ${token}` } });
+          return { ok: res.ok, status: res.status };
+    } catch {
+          return { ok: false, status: null };
+    }
+}
+
 async function kommoFetch(path: string): Promise<unknown | null> {
     const base = kommoApiBase();
     const token = process.env.KOMMO_ACCESS_TOKEN;

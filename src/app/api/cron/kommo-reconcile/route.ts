@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { fetchKommoLead } from "@/lib/kommoApi";
 import { KOMMO_STATUS_MAP, cleanKommoName } from "@/lib/kommoWebhook";
 import { CONFIRME_AILLEURS } from "@/lib/constants";
+import { noterSante, SANTE_KOMMO_RECONCILE } from "@/lib/integrationSante";
 
 // Filet de sécurité pour le sync Kommo → CRM : constaté que le webhook
 // classique ("lead_status_changed") n'émet pas toujours d'événement quand
@@ -28,15 +29,25 @@ export async function GET(request: Request) {
     .not("kommo_lead_id", "is", null);
 
   if (error) {
+    await noterSante(admin, SANTE_KOMMO_RECONCILE, false, `Lecture des clients impossible : ${error.message}`);
     return Response.json({ error: error.message }, { status: 500 });
   }
 
   const updates: { nom: string; from: string; to: string }[] = [];
+  // Un lead dont l'API ne dit rien : jeton mort, lead supprimé côté
+  // Kommo, ou simple hoquet. On compte, parce que "tous muets" ne veut
+  // pas dire la même chose que "quelques-uns muets" — c'est la différence
+  // entre une panne et du bruit, et c'est elle qui manquait pour voir que
+  // ce cron ne faisait plus rien depuis des mois.
+  let muets = 0;
 
   for (const client of clients ?? []) {
     const lead = await fetchKommoLead(client.kommo_lead_id as number);
     const statusId = typeof lead?.status_id === "number" ? lead.status_id : null;
-    if (statusId === null) continue;
+    if (statusId === null) {
+      muets++;
+      continue;
+    }
 
     const mapped = KOMMO_STATUS_MAP[statusId];
     if (!mapped || mapped.statutCrm === client.statut) continue;
@@ -73,5 +84,19 @@ export async function GET(request: Request) {
     }
   }
 
-  return Response.json({ checked: clients?.length ?? 0, updated: updates.length, updates });
+  const examines = clients?.length ?? 0;
+  // Tous muets alors qu'il y avait des leads à vérifier : le cron tourne
+  // mais ne peut rien faire. C'est exactement l'état des trois derniers
+  // mois, et il n'apparaissait nulle part.
+  const enPanne = examines > 0 && muets === examines;
+  await noterSante(
+    admin,
+    SANTE_KOMMO_RECONCILE,
+    !enPanne,
+    enPanne
+      ? `Aucun des ${examines} leads vérifiés n'a répondu — l'API Kommo ne répond pas. Les statuts ne sont plus rattrapés.`
+      : ""
+  );
+
+  return Response.json({ checked: examines, muets, updated: updates.length, updates });
 }

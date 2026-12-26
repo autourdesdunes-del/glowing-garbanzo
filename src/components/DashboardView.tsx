@@ -36,6 +36,7 @@ import { idsProspectsDoublons } from "@/lib/doublonsKommo";
 import { infosManquantesToutes } from "@/lib/infosManquantes";
 import { addDays, localDateStr } from "@/lib/dates";
 import { STATUTS, STATUT_COLORS } from "@/lib/constants";
+import AlerteIntegrationSante from "@/components/AlerteIntegrationSante";
 import DonutChart from "@/components/charts/DonutChart";
 import ProspectSummaryModal from "@/components/ProspectSummaryModal";
 import AppelInfoModal from "@/components/AppelInfoModal";
@@ -761,6 +762,9 @@ export default function DashboardView({
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 p-8">
+      {/* Avant tout le reste : une intégration en panne fausse les
+          chiffres affichés juste en dessous (voir integration_sante). */}
+      <AlerteIntegrationSante />
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="font-heading text-[26px] font-semibold text-[#171717]">

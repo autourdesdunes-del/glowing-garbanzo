@@ -9,6 +9,10 @@
       "schedule": "30 11 * * *"
     },
     {
+      "path": "/api/cron/kommo-sante",
+      "schedule": "0 7 * * *"
+    },
+    {
       "path": "/api/cron/kommo-webhook-healthcheck",
       "schedule": "0 8 * * *"
     },

@@ -41,15 +41,38 @@ export async function fetchAllRows<T>(
 
   const premiere = await page(0, true);
   if (premiere.error) throw premiere.error;
-  const debut = (premiere.data ?? []) as T[];
-  const total = premiere.count ?? debut.length;
-  if (debut.length === 0 || total <= TAILLE_PAGE) return { data: debut, error: null };
+  const all = [...((premiere.data ?? []) as T[])];
+  // Page incomplète : il n'y a rien après, quel que soit le total annoncé.
+  if (all.length < TAILLE_PAGE) return { data: all, error: null };
+
+  // Le total annoncé par `count: "exact"` n'est pas fiable ici. Mesuré le
+  // 2026-12-27 : avec la clé du navigateur il revient à **0** alors que la
+  // page contient bien 1 000 lignes (il se lit dans l'en-tête
+  // content-range, filtré par la RLS et pas toujours exposé au
+  // navigateur). La version déployée ce jour-là s'est donc arrêtée à
+  // 1 000 clients sur 2 504 et le CRM ne finissait plus de charger.
+  //
+  // Règle : on ne croit le total que s'il est strictement supérieur à ce
+  // qu'on a déjà lu. Sinon on reprend l'enchaînement page par page
+  // jusqu'à une page incomplète — le comportement d'origine, lent mais
+  // incapable de perdre des lignes.
+  const annonce = premiere.count;
+  const total = typeof annonce === "number" && annonce > all.length ? annonce : null;
+
+  if (total === null) {
+    for (let from = TAILLE_PAGE; ; from += TAILLE_PAGE) {
+      const suite = await page(from, false);
+      if (suite.error) throw suite.error;
+      const lot = (suite.data ?? []) as T[];
+      all.push(...lot);
+      if (lot.length < TAILLE_PAGE) break;
+    }
+    return { data: all, error: null };
+  }
 
   const departs: number[] = [];
   for (let from = TAILLE_PAGE; from < total; from += TAILLE_PAGE) departs.push(from);
   const suites = await Promise.all(departs.map((from) => page(from, false)));
-
-  const all = [...debut];
   for (const s of suites) {
     if (s.error) throw s.error;
     all.push(...((s.data ?? []) as T[]));

@@ -7,21 +7,26 @@
 -- On garde donc notre propre trace.
 
 -- ── (c) ───────────────────────────────────────────────────────────────
+-- L'écriture étant ouverte à la clé anonyme (voir la policy plus bas),
+-- chaque champ est borné et le type d'événement est pris dans une liste
+-- fermée : la clé anonyme est publique, elle ne doit pas permettre de
+-- remplir la table n'importe comment (demande de Mélanie, 27/12/2026).
 create table if not exists auth_evenements (
   id uuid primary key default gen_random_uuid(),
   -- Rempli quand on le connaît ; une déconnexion subie arrive souvent
   -- alors que la session est déjà perdue, d'où les colonnes nullables.
   user_id uuid,
-  email text not null default '',
-  -- connexion | deconnexion | jeton_rafraichi | jeton_echec | session_reprise
-  evenement text not null,
-  detail text not null default '',
+  email text not null default '' check (length(email) <= 320),
+  evenement text not null check (
+    evenement in ('connexion', 'deconnexion', 'jeton_rafraichi', 'jeton_echec', 'session_reprise')
+  ),
+  detail text not null default '' check (length(detail) <= 500),
   -- Pour distinguer un onglet du navigateur d'Audray de celui de sa
   -- Yasmine, et un téléphone d'un ordinateur.
-  user_agent text not null default '',
+  user_agent text not null default '' check (length(user_agent) <= 300),
   -- Plusieurs onglets sur le même compte : cet identifiant, tiré au sort
   -- par onglet, permet de voir lequel a décroché.
-  onglet text not null default '',
+  onglet text not null default '' check (length(onglet) <= 32),
   created_at timestamptz not null default now()
 );
 
@@ -53,16 +58,34 @@ create or replace function log_activity_acteur() returns text as $$
 declare
   courriel text;
   entete text;
+  role_appelant text;
 begin
   select email into courriel from auth.users where id = auth.uid();
   if courriel is not null then
     return courriel;
   end if;
+
+  -- L'en-tête n'est accepté que s'il vient de la clé de SERVICE et s'il
+  -- désigne explicitement un script. Sans ces deux conditions, n'importe
+  -- qui pourrait ajouter l'en-tête à sa requête et signer le journal au
+  -- nom de quelqu'un d'autre (demande de Mélanie, 27/12/2026).
+  begin
+    role_appelant := current_setting('request.jwt.claims', true)::json ->> 'role';
+  exception when others then
+    role_appelant := null;
+  end;
+  if role_appelant is distinct from 'service_role' then
+    return null;
+  end if;
+
   begin
     entete := current_setting('request.headers', true)::json ->> 'x-crm-acteur';
   exception when others then
     entete := null;
   end;
+  if entete is null or left(entete, 7) <> 'script@' or length(entete) > 320 then
+    return null;
+  end if;
   return entete;
 end;
 $$ language plpgsql stable security definer;

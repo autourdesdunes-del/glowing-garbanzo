@@ -432,6 +432,13 @@ export default function ClientDetail({
   const [generatingDoc, setGeneratingDoc] = useState<"devis" | "facture" | null>(null);
   const [showAnnulerClientModal, setShowAnnulerClientModal] = useState(false);
   const [showArchiverModal, setShowArchiverModal] = useState(false);
+  // Assistant "Ajouter une activité" ouvert : pendant qu'on le remplit,
+  // le total du séjour change à chaque étape et les alertes qui comparent
+  // ce total à une valeur figée n'ont aucun sens — elles reviendraient à
+  // chaque frappe (constaté le 2026-12-27 avec l'alerte "Montant déjà
+  // communiqué"). Même principe que repriseModal, contrôlé une seule
+  // fois, à la fin, dans handleActivityFinished.
+  const [assistantActiviteOuvert, setAssistantActiviteOuvert] = useState(false);
   const [hotelsRef, setHotelsRef] = useState<HotelReference[]>([]);
   const [taxesRef, setTaxesRef] = useState<TransfertTaxe[]>([]);
   const [avoirs, setAvoirs] = useState<Avoir[]>([]);
@@ -937,13 +944,33 @@ export default function ClientDetail({
   // en avion" dans le bloc équipe Égypte juste après avoir complété
   // l'activité, demande de Mélanie, 2026-10-15. Ignore le tout premier
   // passage (chargement initial de la fiche, pas une vraie modification).
+  //
+  // ATTENTION au rythme : cet effet se déclenche à CHAQUE changement local
+  // d'une réservation, donc à chaque frappe dans l'assistant "Ajouter une
+  // activité" (onUpdateReservation met l'état local à jour immédiatement,
+  // seule l'écriture en base est différée). Il appelait refreshAll() à
+  // chaque fois — soit un rechargement complet de clients (2 504 lignes),
+  // reservations (2 360) et du catalogue, par caractère tapé. Avec
+  // plusieurs onglets ouverts, l'appli s'écroulait et React finissait par
+  // lever l'erreur #185 (boucle de mises à jour) — constaté le
+  // 2026-12-27. On attend donc 2 secondes de calme avant de prévenir
+  // AppShell : l'intention (propager la modification) est intacte, le
+  // martèlement disparaît.
   const skipFirstSync = useRef(true);
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (skipFirstSync.current) {
       skipFirstSync.current = false;
       return;
     }
-    onActiviteDataChanged?.();
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = setTimeout(() => {
+      syncTimer.current = null;
+      onActiviteDataChanged?.();
+    }, 2000);
+    return () => {
+      if (syncTimer.current) clearTimeout(syncTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reservations, resaOptions, resaTarifs]);
 
@@ -1632,6 +1659,8 @@ export default function ClientDetail({
         )
       : null;
   const montantCommuniqueDiffere =
+    !assistantActiviteOuvert &&
+    !guidedOpen &&
     montantActuelCommunique != null &&
     montantActuelCommunique.devise === "€" &&
     Math.round(montantActuelCommunique.amount * 100) !==
@@ -2312,6 +2341,7 @@ export default function ClientDetail({
           coutsMap={coutsMap}
           onUpdateCoutReel={updateCoutReel}
           onRequestAdd={() => setGuidedOpen(true)}
+          onAddingNewChange={setAssistantActiviteOuvert}
           onActivityFinished={handleActivityFinished}
           onBusEscalation={handleBusEscalation}
           busEscalations={busEscalations}

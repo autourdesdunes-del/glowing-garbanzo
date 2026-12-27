@@ -8,6 +8,7 @@ import {
   estConfirme,
   estCoteProspect,
   fenetreSejour,
+  indexerConfirmes,
   type FicheDoublon,
   type VerdictDoublon,
 } from "@/lib/doublonsKommo";
@@ -60,14 +61,15 @@ export default function DoublonsAView({
 
   const lignes = useMemo<Ligne[]>(() => {
     const fiches = clients as unknown as FicheDoublon[];
-    const confirmes = fiches.filter(estConfirme);
+    // Index construit une fois — voir indexerConfirmes.
+    const index = indexerConfirmes(fiches.filter(estConfirme));
     const parId = new Map(clients.map((c) => [c.id, c]));
     const out: Ligne[] = [];
     const vues = new Set<string>();
 
     for (const f of fiches) {
       if (!estCoteProspect(f) && !estClientPerdu(f)) continue;
-      const v: VerdictDoublon = classerProspect(f, confirmes, { inclurePerdus: true });
+      const v: VerdictDoublon = classerProspect(f, index, { inclurePerdus: true });
       if (v.action !== "a_verifier" || !v.cible) continue;
       const fiche = parId.get(f.id);
       const autre = parId.get(v.cible.id);

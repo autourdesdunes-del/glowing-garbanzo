@@ -5,6 +5,7 @@ import { Client } from "@/lib/types";
 import {
   classerProspect,
   estClientPerdu,
+  indexerConfirmes,
   estConfirme,
   estCoteProspect,
   fenetreSejour,
@@ -41,13 +42,16 @@ export default function DoublonProspectBadge({
 
   const info = useMemo(() => {
     const fiches = clients as unknown as FicheDoublon[];
-    const confirmes = fiches.filter(estConfirme);
+    // Index construit une fois : sans lui, chaque ouverture de fiche
+    // comparait 1 643 fiches à 762 dossiers confirmés et figeait la page
+    // ~2 s (mesuré le 2026-12-27). Voir indexerConfirmes.
+    const index = indexerConfirmes(fiches.filter(estConfirme));
     const moi = client as unknown as FicheDoublon;
 
     // Sur une carte prospect ou une fiche "Client perdu" : on cherche
     // son dossier confirmé.
     if (estCoteProspect(moi) || estClientPerdu(moi)) {
-      const v = classerProspect(moi, confirmes, { inclurePerdus: true });
+      const v = classerProspect(moi, index, { inclurePerdus: true });
       if (v.action === "ignorer" || !v.cible) return null;
       return { prospect: moi, confirme: v.cible, raisons: v.raisons, motif: v.motif, sur: "prospect" as const };
     }
@@ -75,7 +79,7 @@ export default function DoublonProspectBadge({
     if (estConfirme(moi)) {
       for (const f of fiches) {
         if (!estCoteProspect(f) && !estClientPerdu(f)) continue;
-        const v = classerProspect(f, confirmes, { inclurePerdus: true });
+        const v = classerProspect(f, index, { inclurePerdus: true });
         if (v.cible?.id !== moi.id) continue;
         if (v.action === "ignorer") continue;
         return { prospect: f, confirme: moi, raisons: v.raisons, motif: v.motif, sur: "confirme" as const };

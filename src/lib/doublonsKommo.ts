@@ -75,6 +75,70 @@ function pseudos(f: FicheDoublon): string[] {
     .filter(Boolean);
 }
 
+// Index des dossiers confirmés, construit UNE fois puis réutilisé.
+//
+// Sans lui, chaque fiche à classer comparait ses critères à ceux des 762
+// dossiers confirmés, un par un : 1 643 × 762 ≈ 1,25 million de
+// comparaisons, chacune avec des normalisations coûteuses (normalize NFD,
+// regex). Mesuré le 2026-12-27 sur les vraies données : 1,1 s pour la
+// tuile du tableau de bord et 1,9 s à chaque ouverture de fiche, sur un
+// Mac — plusieurs secondes de page figée sur mobile, et le fil principal
+// bloqué assez longtemps pour faire échouer le rafraîchissement du jeton
+// Supabase entre onglets (déconnexions du 2026-12-27).
+//
+// Avec l'index, on ne regarde que les dossiers qui partagent réellement un
+// identifiant : zéro ou un, presque toujours.
+export type IndexConfirmes = {
+  fiches: FicheDoublon[];
+  rang: Map<string, number>;
+  parLead: Map<number, FicheDoublon[]>;
+  parContact: Map<number, FicheDoublon[]>;
+  parTel: Map<string, FicheDoublon[]>;
+  parPseudo: Map<string, FicheDoublon[]>;
+};
+
+function ajouter<K>(m: Map<K, FicheDoublon[]>, cle: K, f: FicheDoublon) {
+  const liste = m.get(cle);
+  if (liste) liste.push(f);
+  else m.set(cle, [f]);
+}
+
+export function indexerConfirmes(confirmes: FicheDoublon[]): IndexConfirmes {
+  const index: IndexConfirmes = {
+    fiches: confirmes,
+    rang: new Map(),
+    parLead: new Map(),
+    parContact: new Map(),
+    parTel: new Map(),
+    parPseudo: new Map(),
+  };
+  confirmes.forEach((f, i) => {
+    index.rang.set(f.id, i);
+    if (f.kommo_lead_id) ajouter(index.parLead, f.kommo_lead_id, f);
+    if (f.kommo_contact_id) ajouter(index.parContact, f.kommo_contact_id, f);
+    for (const t of telephones(f)) ajouter(index.parTel, t, f);
+    for (const p of pseudos(f)) ajouter(index.parPseudo, p, f);
+  });
+  return index;
+}
+
+// Les seuls dossiers qui peuvent correspondre : ceux qui partagent au
+// moins un identifiant. L'ordre reste celui de la liste d'origine, dont
+// dépend le choix de la cible par défaut.
+function candidatsPour(prospect: FicheDoublon, index: IndexConfirmes): FicheDoublon[] {
+  const vus = new Map<string, FicheDoublon>();
+  const prendre = (liste?: FicheDoublon[]) => {
+    for (const f of liste ?? []) if (f.id !== prospect.id) vus.set(f.id, f);
+  };
+  if (prospect.kommo_lead_id) prendre(index.parLead.get(prospect.kommo_lead_id));
+  if (prospect.kommo_contact_id) prendre(index.parContact.get(prospect.kommo_contact_id));
+  for (const t of telephones(prospect)) prendre(index.parTel.get(t));
+  for (const p of pseudos(prospect)) prendre(index.parPseudo.get(p));
+  return [...vus.values()].sort(
+    (a, b) => (index.rang.get(a.id) ?? 0) - (index.rang.get(b.id) ?? 0)
+  );
+}
+
 /** Les critères de rapprochement partagés par les deux fiches. Vide = rien ne les relie. */
 export function criteresCommuns(a: FicheDoublon, b: FicheDoublon): string[] {
   const raisons: string[] = [];
@@ -189,7 +253,7 @@ const IGNORER: VerdictDoublon = {
  */
 export function classerProspect(
   prospect: FicheDoublon,
-  confirmes: FicheDoublon[],
+  confirmes: FicheDoublon[] | IndexConfirmes,
   opts: { aDesReservations?: boolean; inclurePerdus?: boolean } = {}
 ): VerdictDoublon {
   const eligible =
@@ -201,8 +265,12 @@ export function classerProspect(
     return { ...IGNORER, motif: "déjà marqué « ce n'est pas un doublon »" };
   }
 
-  const candidats = confirmes
-    .filter((c) => c.id !== prospect.id && estConfirme(c))
+  // `confirmes` accepte la liste brute (appel isolé) ou l'index déjà
+  // construit (traitement en masse) — voir indexerConfirmes.
+  const index = Array.isArray(confirmes)
+    ? indexerConfirmes(confirmes.filter(estConfirme))
+    : confirmes;
+  const candidats = candidatsPour(prospect, index)
     .map((c) => ({ c, raisons: criteresCommuns(prospect, c) }))
     .filter((x) => x.raisons.length > 0);
   if (candidats.length === 0) return IGNORER;
@@ -282,7 +350,10 @@ export function classerProspect(
  * sûre ou simple doublon à vérifier. Sert à la sortir des relances et du
  * compteur du tableau de bord AVANT même la fusion.
  */
-export function prospectDejaConfirme(prospect: FicheDoublon, confirmes: FicheDoublon[]): boolean {
+export function prospectDejaConfirme(
+  prospect: FicheDoublon,
+  confirmes: FicheDoublon[] | IndexConfirmes
+): boolean {
   const v = classerProspect(prospect, confirmes);
   return v.action === "fusion_sure" || v.action === "a_verifier";
 }
@@ -299,10 +370,11 @@ export function prospectDejaConfirme(prospect: FicheDoublon, confirmes: FicheDou
 export function idsProspectsDoublons(fiches: FicheDoublon[]): Set<string> {
   const confirmes = fiches.filter(estConfirme);
   if (confirmes.length === 0) return new Set();
+  const index = indexerConfirmes(confirmes);
   const ids = new Set<string>();
   for (const f of fiches) {
     if (!estCoteProspect(f)) continue;
-    if (prospectDejaConfirme(f, confirmes)) ids.add(f.id);
+    if (prospectDejaConfirme(f, index)) ids.add(f.id);
   }
   return ids;
 }
@@ -312,11 +384,11 @@ export function classerPerdus(
   fiches: FicheDoublon[],
   avecReservations: Set<string> = new Set()
 ): { fiche: FicheDoublon; verdict: VerdictDoublon }[] {
-  const confirmes = fiches.filter(estConfirme);
+  const index = indexerConfirmes(fiches.filter(estConfirme));
   const out: { fiche: FicheDoublon; verdict: VerdictDoublon }[] = [];
   for (const f of fiches) {
     if (!estClientPerdu(f)) continue;
-    const verdict = classerProspect(f, confirmes, {
+    const verdict = classerProspect(f, index, {
       inclurePerdus: true,
       aDesReservations: avecReservations.has(f.id),
     });

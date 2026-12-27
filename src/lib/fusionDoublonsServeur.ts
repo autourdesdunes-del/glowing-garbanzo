@@ -3,6 +3,7 @@ import { fetchAllRows } from "@/lib/supabase/fetchAll";
 import {
   classerProspect,
   COLONNES_DOUBLON,
+  indexerConfirmes,
   estClientPerdu,
   estCoteProspect,
   type FicheDoublon,
@@ -127,9 +128,11 @@ export async function fusionnerDoublonsSurs(
   );
   const avecResa = new Set(resas.map((r) => r.client_id));
 
+  // Index construit une fois pour toute la passe — voir indexerConfirmes.
+  const index = indexerConfirmes(confirmes);
   const out: ResultatFusionAuto = { fusionnees: [], erreurs: [] };
   for (const p of candidats) {
-    const verdict = classerProspect(p, confirmes, {
+    const verdict = classerProspect(p, index, {
       aDesReservations: avecResa.has(p.id),
       inclurePerdus: true,
     });

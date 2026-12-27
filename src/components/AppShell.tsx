@@ -516,9 +516,22 @@ function AppShellInner({
   const [allResaTarifs, setAllResaTarifs] = useState<Record<string, ReservationTarif[]>>({});
   const [sharedAlerts, setSharedAlerts] = useState<SharedActivityAlert[]>([]);
   const [showSharedAlertPopup, setShowSharedAlertPopup] = useState(false);
+  // Chargement initial en échec : affiché franchement, avec un bouton pour
+  // réessayer, plutôt qu'une liste vide qui ressemble à une base vide.
+  const [erreurChargement, setErreurChargement] = useState<string | null>(null);
+  const rechargerDonneesRef = useRef<() => void>(() => {});
 
   useEffect(() => {
-    (async () => {
+    // Le chargement initial pouvait échouer en silence : fetchAllRows
+    // lève sur erreur (401 pendant une rotation de jeton entre onglets,
+    // coupure réseau), la promesse était rejetée sans être rattrapée, et
+    // l'écran affichait « Aucun client » sur une base pleine, sans message
+    // ni moyen de réessayer (vécu le 2026-12-27). On réessaie deux fois —
+    // le temps qu'un autre onglet finisse de rafraîchir le jeton — puis on
+    // le dit franchement.
+    let annule = false;
+    const charger = async (essai = 0): Promise<void> => {
+      try {
       const [
         { data, error },
         { data: cat, error: catError },
@@ -609,7 +622,26 @@ function AppShellInner({
       });
       setCatalogueJours(groupedJours);
       setLoaded(true);
-    })();
+        if (!annule) setErreurChargement(null);
+      } catch (e) {
+        if (annule) return;
+        if (essai < 2) {
+          await new Promise((r) => setTimeout(r, 1200 * (essai + 1)));
+          if (!annule) await charger(essai + 1);
+          return;
+        }
+        setErreurChargement(e instanceof Error ? e.message : String(e));
+        setLoaded(true);
+      }
+    };
+    void charger();
+    rechargerDonneesRef.current = () => {
+      setErreurChargement(null);
+      void charger();
+    };
+    return () => {
+      annule = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -3602,8 +3634,25 @@ function AppShellInner({
                   </div>
                 )}
                 <div className="flex-1 overflow-y-auto">
-                  {filtered.length === 0 && (
-                    <div className="p-4 text-sm text-neutral-400">Aucun client.</div>
+                  {/* « Aucun client » ne doit jamais s'afficher quand c'est
+                      en réalité le chargement qui a échoué : la liste vide
+                      ressemblait à une base vide (vécu le 2026-12-27). */}
+                  {erreurChargement ? (
+                    <div className="m-3 rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-900">
+                      <p className="font-medium">Les clients n&apos;ont pas pu être chargés.</p>
+                      <p className="mt-1 text-red-800">{erreurChargement}</p>
+                      <button
+                        type="button"
+                        onClick={() => rechargerDonneesRef.current()}
+                        className="mt-2 rounded-md bg-red-700 px-2.5 py-1 font-medium text-white hover:opacity-90"
+                      >
+                        Réessayer
+                      </button>
+                    </div>
+                  ) : (
+                    filtered.length === 0 && (
+                      <div className="p-4 text-sm text-neutral-400">Aucun client.</div>
+                    )
                   )}
                   {/* Sans recherche, cette liste peut afficher tous les clients
                       confirmés (400+) sans aucune virtualisation — chaque

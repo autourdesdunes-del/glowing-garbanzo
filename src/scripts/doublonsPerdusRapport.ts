@@ -26,7 +26,12 @@ const env = Object.fromEntries(
 );
 const URL_BASE = env.NEXT_PUBLIC_SUPABASE_URL;
 const CLE = env.SUPABASE_SERVICE_ROLE_KEY;
-const H = { apikey: CLE, Authorization: `Bearer ${CLE}`, "Content-Type": "application/json" };
+const H = { apikey: CLE, Authorization: `Bearer ${CLE}`, "Content-Type": "application/json" ,
+  // Rend les écritures de ce script identifiables dans le journal
+  // d'activité : sans cet en-tête, elles arrivent sans auteur et se
+  // confondent avec le travail de l'équipe (migration 0241).
+  "X-CRM-Acteur": "script@autourdesdunes",
+};
 
 async function lireTout<T>(chemin: string): Promise<T[]> {
   const out: T[] = [];

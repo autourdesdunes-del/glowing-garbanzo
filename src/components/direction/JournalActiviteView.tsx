@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { ActivityLogEntry, Client, Profile } from "@/lib/types";
-import { localDateStr, addDays } from "@/lib/dates";
+import { localDateStr } from "@/lib/dates";
 import { ACTION_ICONS, ACTION_STYLES, actionLabel, fmtDateTime, tableLabel } from "@/lib/suiviStepFormat";
 
 // Vue Direction uniquement : tout ce qui a été fait sur les fiches
@@ -35,23 +35,48 @@ export default function JournalActiviteView({
   const [loading, setLoading] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  // La journée se compte en heure d'ÉGYPTE, pas dans le fuseau de qui
+  // regarde : depuis la France, `new Date("2026-12-26T00:00:00")` donnait
+  // une fenêtre décalée d'une heure, donc une journée qui commençait à
+  // 01h00 au Caire (relevé le 27/12/2026).
+  const bornesJourneeEgypte = (jour: string) => {
+    // L'Égypte est à UTC+2 toute l'année depuis 2023 (plus d'heure d'été).
+    const debut = new Date(`${jour}T00:00:00.000Z`).getTime() - 2 * 3600 * 1000;
+    return [new Date(debut).toISOString(), new Date(debut + 24 * 3600 * 1000).toISOString()];
+  };
+
   useEffect(() => {
     setLoading(true);
     const supabase = createClient();
     (async () => {
-      const startIso = new Date(`${date}T00:00:00`).toISOString();
-      const endIso = new Date(`${addDays(date, 1)}T00:00:00`).toISOString();
-      const { data } = await supabase
-        .from("activity_log")
-        .select("*")
-        .gte("created_at", startIso)
-        .lt("created_at", endIso)
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      setEntries((data as ActivityLogEntry[]) || []);
+      const [startIso, endIso] = bornesJourneeEgypte(date);
+      // Filtre appliqué CÔTÉ SERVEUR, et pagination au lieu d'un plafond.
+      // Avant : .limit(1000) puis filtrage dans le navigateur — le 26/12
+      // comptait 1 370 entrées, la vue ne voyait donc que les 1 000
+      // dernières (à partir de 19h52) et les 162 actions d'Audray, qui
+      // s'arrêtaient à 19h50, n'apparaissaient nulle part. Mélanie en a
+      // conclu qu'elle n'avait rien fait de la journée.
+      const lot = 1000;
+      const tout: ActivityLogEntry[] = [];
+      for (let from = 0; ; from += lot) {
+        let req = supabase
+          .from("activity_log")
+          .select("*")
+          .gte("created_at", startIso)
+          .lt("created_at", endIso);
+        if (employeFiltre) req = req.eq("actor_email", employeFiltre);
+        const { data, error } = await req
+          .order("created_at", { ascending: false })
+          .range(from, from + lot - 1);
+        if (error) break;
+        const page = (data as ActivityLogEntry[]) || [];
+        tout.push(...page);
+        if (page.length < lot) break;
+      }
+      setEntries(tout);
       setLoading(false);
     })();
-  }, [date]);
+  }, [date, employeFiltre]);
 
   const prenomFor = (email: string | null) => {
     if (!email) return null;
@@ -62,7 +87,8 @@ export default function JournalActiviteView({
     new Set(entries.map((e) => e.actor_email).filter((e): e is string => !!e))
   ).sort();
 
-  const filtered = employeFiltre ? entries.filter((e) => e.actor_email === employeFiltre) : entries;
+  // Le filtre est désormais appliqué par la requête elle-même.
+  const filtered = entries;
 
   const clientNom = (id: string | null) => (id ? clients.find((c) => c.id === id)?.nom || null : null);
 

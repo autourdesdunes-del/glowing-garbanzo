@@ -56,6 +56,7 @@ import { CLIENT_STATUTS, CONFIRME_AILLEURS, PROSPECT_STATUTS, STATUT_COLORS } fr
 import ClientDetail from "@/components/ClientDetail";
 import DashboardView from "@/components/DashboardView";
 import DoublonProspectBadge from "@/components/DoublonProspectBadge";
+import SessionSentinelle from "@/components/SessionSentinelle";
 import GlobalSearch from "@/components/GlobalSearch";
 import PipelineView from "@/components/PipelineView";
 import ProspectSummaryModal from "@/components/ProspectSummaryModal";
@@ -3201,6 +3202,10 @@ function AppShellInner({
 
   return (
     <div className="flex min-h-screen bg-[#fafafa]">
+      {/* Surveille la session : reprise silencieuse plutôt que
+          redirection brutale vers /login, et journalisation de chaque
+          événement d'authentification (migration 0241). */}
+      <SessionSentinelle />
       {/* Un chargement en échec doit se voir, quel que soit l'onglet
           ouvert : sinon l'écran reste vide ou figé sans rien dire, et
           personne ne sait qu'il faut réessayer (vécu le 2026-12-27). */}

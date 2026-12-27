@@ -733,7 +733,14 @@ function AppShellInner({
     // Direction shows revenue/margin data — don't even fetch it into the
     // browser for team members who don't have the Direction role.
     if (mode === "direction" && !isDirection) return;
+    // Un échec ici laissait les drapeaux "déjà chargé" à false pour
+    // toujours : le tableau de bord tournait indéfiniment sur son spinner,
+    // sans message. C'est ce qui s'est passé le 2026-12-27 quand une
+    // requête partait en 400. On relaie désormais l'erreur à l'écran, et
+    // les drapeaux passent quand même à true pour ne pas relancer la même
+    // requête en boucle derrière un spinner.
     (async () => {
+      try {
       // Chaque bloc a son propre drapeau "déjà chargé" — sans ça, revenir
       // sur Réservations/Suivis/Direction/Dashboard/Catalogue relançait la
       // requête sur TOUTE la table reservations (+ options/tarifs) à chaque
@@ -843,6 +850,13 @@ function AppShellInner({
           .select("*")
           .gte("reponse_at", cutoff.toISOString());
         setKommoReponsesEmploye((kommoReponses as KommoReponseEmploye[]) || []);
+        setRemarquesLoaded(true);
+      }
+      } catch (e) {
+        setErreurChargement(e instanceof Error ? e.message : String(e));
+        setPlanningLoaded(true);
+        setSuivisLoaded(true);
+        setModifsLoaded(true);
         setRemarquesLoaded(true);
       }
     })();
@@ -3187,6 +3201,24 @@ function AppShellInner({
 
   return (
     <div className="flex min-h-screen bg-[#fafafa]">
+      {/* Un chargement en échec doit se voir, quel que soit l'onglet
+          ouvert : sinon l'écran reste vide ou figé sans rien dire, et
+          personne ne sait qu'il faut réessayer (vécu le 2026-12-27). */}
+      {erreurChargement && (
+        <div className="fixed inset-x-0 top-0 z-[90] flex flex-wrap items-center justify-center gap-3 bg-red-600 px-4 py-2 text-xs text-white shadow">
+          <span>
+            <strong>Des données n&apos;ont pas pu être chargées.</strong> L&apos;écran peut être
+            incomplet. ({erreurChargement})
+          </span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-md bg-white px-2.5 py-1 font-medium text-red-700 hover:opacity-90"
+          >
+            Recharger la page
+          </button>
+        </div>
+      )}
       <AppelReminders
         clients={clients}
         profiles={teamProfiles}

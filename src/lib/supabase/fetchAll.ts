@@ -31,15 +31,30 @@ export async function fetchAllRows<T>(
   // à l'autre, et donc être lues deux fois ou pas du tout. Invisible tant
   // que les pages s'enchaînaient lentement, bien réel dès qu'elles
   // partent ensemble.
-  const page = (from: number, avecTotal: boolean) =>
-    supabase
+  //
+  // Mais toutes les tables n'ont pas de colonne `id` : reservation_couts
+  // est clé primaire sur reservation_id. La requête partait alors en 400
+  // ("column reservation_couts.id does not exist") et bloquait tout le
+  // chargement du CRM (constaté le 2026-12-27). On tente donc le tri
+  // secondaire, et on s'en passe quand la table ne s'y prête pas.
+  let avecTieBreak = true;
+  const page = (from: number, avecTotal: boolean) => {
+    const q = supabase
       .from(table)
       .select(select, avecTotal ? { count: "exact" } : undefined)
-      .order(orderColumn, { ascending })
-      .order("id", { ascending: true })
-      .range(from, from + TAILLE_PAGE - 1);
+      .order(orderColumn, { ascending });
+    return (avecTieBreak ? q.order("id", { ascending: true }) : q).range(
+      from,
+      from + TAILLE_PAGE - 1
+    );
+  };
 
-  const premiere = await page(0, true);
+  let premiere = await page(0, true);
+  // 42703 = colonne inexistante : c'est le tri secondaire, pas la requête.
+  if (premiere.error && (premiere.error as { code?: string }).code === "42703") {
+    avecTieBreak = false;
+    premiere = await page(0, true);
+  }
   if (premiere.error) throw premiere.error;
   const all = [...((premiere.data ?? []) as T[])];
   // Page incomplète : il n'y a rien après, quel que soit le total annoncé.

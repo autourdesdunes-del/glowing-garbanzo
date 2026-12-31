@@ -3,7 +3,12 @@ import { localDateStr } from "@/lib/dates";
 // Helpers purs du récap hebdo (RecapHebdoAssistant.tsx côté client +
 // recapHebdo.ts côté serveur) — séparés du reste pour que le composant
 // client n'importe jamais src/lib/supabase/admin (clé service role).
-export const RECAP_EMPLOYEES = ["Sylvie", "Justine"] as const;
+// Les conseillères qui reçoivent le récap hebdo (email du lundi 8h +
+// popup). Mis à jour le 31/12/2026 : Sylvie et Justine ont quitté
+// l'agence le 19/12 et recevaient toujours leur récap chaque lundi,
+// tandis qu'Audray, arrivée le 13/12, n'en avait jamais reçu — cette
+// liste n'avait pas suivi. Laly arrive le 03/01/2027.
+export const RECAP_EMPLOYEES = ["Audray", "Laly"] as const;
 export type RecapEmployee = (typeof RECAP_EMPLOYEES)[number];
 
 export const OBJECTIFS = {

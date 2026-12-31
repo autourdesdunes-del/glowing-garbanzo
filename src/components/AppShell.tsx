@@ -495,9 +495,10 @@ function AppShellInner({
   // Luis (le rappel qui verrouille la navigation après 3 relances/
   // vérifications de dossier manquées, voir LuisAssistant.tsx) ne dépend
   // que du rôle — jamais de la personne. Exception pour Audray à la
-  // demande de Mélanie (2026-12-14) : on enlève ce blocage juste pour
-  // elle, sans toucher au reste de l'équipe "equipe".
-  const LUIS_EXCLU_PRENOMS = ["audray"];
+  // demande de Mélanie (2026-12-14), étendue à Laly à son arrivée
+  // (2026-12-31) : on enlève ce blocage pour elles deux, sans toucher au
+  // reste de l'équipe "equipe".
+  const LUIS_EXCLU_PRENOMS = ["audray", "laly"];
   const effectiveLuisActif =
     !isDirection && !LUIS_EXCLU_PRENOMS.includes(effectivePrenom.trim().toLowerCase());
   // "Récap du mois" vit sous Direction > Récap du mois pour Mélanie (pas en

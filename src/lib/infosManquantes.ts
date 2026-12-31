@@ -9,6 +9,18 @@ import { billetRequisEffectif, senseTransfertAeroport } from "@/lib/resa";
 // n'est jamais l'agence qui gère le logement sur place, donc jamais utile.
 const VILLES_CHAMBRE_NON_REQUISE = ["Le Caire", "Louxor", "Siwa", "Alexandrie", "Assouan"];
 
+// Un hébergement est un Airbnb de deux façons : le champ dédié de la
+// fenêtre "Hébergement" (client.type_hebergement === "airbnb"), ou un nom
+// saisi en texte libre qui commence par "Airbnb" (ex. "Airbnb — Mama
+// Africa, Al Dahar", saisi sans passer par ce champ) — un Airbnb n'a jamais
+// de numéro de chambre à proprement parler, demande de Mélanie, 2026-12-31.
+export function nomCommenceParAirbnb(nom: string): boolean {
+  return /^airbnb\b/i.test(nom.trim());
+}
+export function clientEstAirbnb(client: Client): boolean {
+  return client.type_hebergement === "airbnb" || nomCommenceParAirbnb(client.hotel);
+}
+
 // Catégories d'infos manquantes déduites automatiquement des données déjà
 // en base, plutôt que cochées à la main (ce qui pouvait rester coché après
 // que l'info a été complétée, ou être oublié). Les libellés reprennent
@@ -67,8 +79,12 @@ export function infosManquantesAuto(
     // signalait "Room number" dès l'arrivée à la première étape, en avance
     // (vécu sur Laure BLOT AYRIER — Mélanie, 2026-09-19).
     const seuil = addDays(todayStr(), 1);
+    // Une étape Airbnb (nom commençant par "Airbnb") n'exige jamais de
+    // numéro de chambre — règle appliquée séjour par séjour : les autres
+    // étapes du même circuit restent soumises à la règle normale.
     const etapeSansChambre = clientHotels.some(
       (h) =>
+        !nomCommenceParAirbnb(h.nom) &&
         !VILLES_CHAMBRE_NON_REQUISE.some((v) => v.trim().toLowerCase() === h.ville.trim().toLowerCase()) &&
         !h.chambre.trim() &&
         premiereActiviteDate &&
@@ -78,15 +94,13 @@ export function infosManquantesAuto(
         (!h.date_depart || premiereActiviteDate < h.date_depart)
     );
     if (etapeSansChambre) result.push(INFO_MANQUANTE_AUTO_CHAMBRE);
-  } else {
+  } else if (!clientEstAirbnb(client)) {
+    // Un Airbnb (voir clientEstAirbnb ci-dessus) n'a jamais de numéro de
+    // chambre à proprement parler — plus besoin de numéro d'appartement
+    // renseigné pour lever l'alerte, elle ne se pose simplement plus.
     const hotelMatch = matchHotel(client.hotel, hotelsRef);
     const chambreRequisePourCetteVille = !hotelMatch || !VILLES_CHAMBRE_NON_REQUISE.includes(hotelMatch.ville);
-    // Pour un Airbnb, le numéro de chambre n'existe pas — c'est le numéro
-    // d'appartement (airbnb_appartement) qui joue ce rôle. Sans ce cas
-    // particulier, "Room number" restait signalé manquant indéfiniment dès
-    // qu'un client passait en Airbnb, même une fois l'appartement renseigné.
-    const numeroLogementRempli =
-      client.type_hebergement === "airbnb" ? !!client.airbnb_appartement.trim() : !!client.chambre.trim();
+    const numeroLogementRempli = !!client.chambre.trim();
     if (
       chambreRequisePourCetteVille &&
       !numeroLogementRempli &&
@@ -159,8 +173,7 @@ export function infosManquantesAuto(
 // fois rempli).
 const MANUEL_RESOLU: Record<string, (client: Client) => boolean> = {
   [INFO_MANQUANTE_AUTO_HOTEL]: (c) => !!c.hotel.trim(),
-  [INFO_MANQUANTE_AUTO_CHAMBRE]: (c) =>
-    c.type_hebergement === "airbnb" ? !!c.airbnb_appartement.trim() : !!c.chambre.trim(),
+  [INFO_MANQUANTE_AUTO_CHAMBRE]: (c) => clientEstAirbnb(c) || !!c.chambre.trim(),
   [INFO_MANQUANTE_AUTO_WHATSAPP]: (c) => !!c.telephone.trim(),
   [INFO_MANQUANTE_AUTO_ACOMPTE]: (c) =>
     c.paiement_type === "integral" ||

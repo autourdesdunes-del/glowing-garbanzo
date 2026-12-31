@@ -2,6 +2,7 @@ import { CatalogueItem, Client, PaiementEtape, Remboursement, Reservation } from
 import { billetRequisEffectif, needsMomentSpeedboat, reservationsActives } from "@/lib/resa";
 import { isSpaMassage } from "@/lib/addActivityWizardHelpers";
 import { CHAMP_SITE_VISITE_CAIRE } from "@/lib/constants";
+import { clientEstAirbnb } from "@/lib/infosManquantes";
 
 // Checklist générale de l'outil "Vérification de dossier" (Suivis) — une
 // liste FIXE de points à cocher à la main, choisie par Mélanie
@@ -98,7 +99,14 @@ export const DOSSIER_CHECKLIST_GENERALE: DossierChecklistItem[] = [
 
   { code: "sejour_dates", categorie: "Séjour", texte: "Dates du séjour correctes (arrivée / départ)" },
   { code: "sejour_hotel", categorie: "Séjour", texte: "Hôtel renseigné et correct" },
-  { code: "sejour_chambre", categorie: "Séjour", texte: "Numéro de chambre renseigné (si séjour commencé)" },
+  {
+    code: "sejour_chambre",
+    categorie: "Séjour",
+    texte: "Numéro de chambre renseigné (si séjour commencé)",
+    // Un Airbnb n'a pas de numéro de chambre — cet item n'a pas sa place
+    // dans la checklist de ce dossier (Mélanie, 2026-12-31).
+    condition: ({ client }) => !clientEstAirbnb(client),
+  },
   { code: "sejour_taxe_transfert", categorie: "Séjour", texte: "Taxe de transfert correcte (absente si ville exclue)" },
 
   { code: "activites_dates", categorie: "Activités", texte: "Dates correctes, correspondent avec le programme envoyé" },

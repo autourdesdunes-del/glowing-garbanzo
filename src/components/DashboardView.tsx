@@ -33,7 +33,7 @@ import {
   urgenceProspect,
 } from "@/lib/resa";
 import { idsProspectsDoublons } from "@/lib/doublonsKommo";
-import { infosManquantesToutes } from "@/lib/infosManquantes";
+import { clientEstAirbnb, infosManquantesToutes } from "@/lib/infosManquantes";
 import { addDays, localDateStr } from "@/lib/dates";
 import { STATUTS, STATUT_COLORS } from "@/lib/constants";
 import AlerteIntegrationSante from "@/components/AlerteIntegrationSante";
@@ -343,7 +343,10 @@ export default function DashboardView({
   const firstActivityDateByClient = useMemo(() => firstActivityDateMap(reservations), [reservations]);
   const roomsMissingTomorrow = clients.filter(
     (c) =>
-      c.statut === "Client confirmé" && firstActivityDateByClient.get(c.id) === tomorrowStr && !c.chambre
+      c.statut === "Client confirmé" &&
+      firstActivityDateByClient.get(c.id) === tomorrowStr &&
+      !c.chambre &&
+      !clientEstAirbnb(c)
   );
 
   const doublonsNonTraites = clients.filter((c) => c.doublon_possible_id && !c.doublon_traite);

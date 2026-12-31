@@ -53,6 +53,7 @@ import {
 } from "@/lib/resa";
 import { dernierChangementDossier } from "@/lib/dossierChecklist";
 import { checklistVisibleFor, staleChecklistCodes } from "@/lib/dossierChecklistGenerale";
+import { clientEstAirbnb } from "@/lib/infosManquantes";
 import { profileName, profilesOnShiftAt } from "@/lib/planning";
 import { createClient } from "@/lib/supabase/client";
 import { getCurrentUserNom } from "@/lib/currentUser";
@@ -668,7 +669,11 @@ export default function SuivisView({
   // servait pas et divergeait (badge non-vide, liste ici vide).
   const firstActivityDateByClient = firstActivityDateMap(reservations);
   const roomsJ1 = clients.filter(
-    (c) => c.statut === "Client confirmé" && !c.chambre && firstActivityDateByClient.get(c.id) === tomorrowStr
+    (c) =>
+      c.statut === "Client confirmé" &&
+      !c.chambre &&
+      !clientEstAirbnb(c) &&
+      firstActivityDateByClient.get(c.id) === tomorrowStr
   );
 
   // Un client sans numéro de chambre à J-1 doit être signalé automatiquement

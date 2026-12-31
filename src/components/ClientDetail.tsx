@@ -61,7 +61,7 @@ import {
   montantFrais,
   offrirFraisPaypalDb,
 } from "@/lib/fraisPaypal";
-import { infosManquantesAuto } from "@/lib/infosManquantes";
+import { clientEstAirbnb, infosManquantesAuto, INFO_MANQUANTE_AUTO_CHAMBRE } from "@/lib/infosManquantes";
 import {
   ActivitesStep,
   ContactStep,
@@ -1583,7 +1583,14 @@ export default function ClientDetail({
   const totalSejourHeader = totalSejourMontant(client, reservations, resaOptions, resaTarifs);
   const autoInfosManquantes = infosManquantesAuto(client, reservations, hotelsRef, clientHotels);
   const manuelInfosManquantes = client.infos_manquantes.filter(
-    (s) => s !== "Complet" && !autoInfosManquantes.includes(s)
+    (s) =>
+      s !== "Complet" &&
+      !autoInfosManquantes.includes(s) &&
+      // Un "Room number" coché à la main (ou auto-ajouté avant ce
+      // correctif, voir SuivisView.tsx > roomsJ1) ne doit plus s'afficher
+      // une fois l'hébergement reconnu comme Airbnb — demande de Mélanie,
+      // 2026-12-31.
+      !(s === INFO_MANQUANTE_AUTO_CHAMBRE && clientEstAirbnb(client))
   );
   const toutesInfosManquantes = [...autoInfosManquantes, ...manuelInfosManquantes];
 

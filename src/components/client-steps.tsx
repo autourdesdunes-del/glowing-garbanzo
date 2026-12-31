@@ -49,7 +49,7 @@ import {
   reservationsActives,
   STATUT_PAIEMENT_OPTIONS,
 } from "@/lib/resa";
-import { infosManquantesAuto } from "@/lib/infosManquantes";
+import { clientEstAirbnb, infosManquantesAuto, INFO_MANQUANTE_AUTO_CHAMBRE } from "@/lib/infosManquantes";
 import { matchHotel, hotelDisplayForEgypt, hotelsEgyptLines, hotelDuRdv } from "@/lib/hotelHelp";
 import { estEtapeFraisOfferts, peutOffrirFrais, montantFrais } from "@/lib/fraisPaypal";
 import {
@@ -242,7 +242,14 @@ export function ContactStep({
   // passeport) plutôt que cochées à la main — toujours à jour, jamais
   // oubliées ni laissées cochées une fois l'info complétée.
   const autoTags = infosManquantesAuto(client, reservations, hotelsRef, clientHotels);
-  const manualTagsAffichees = client.infos_manquantes.filter((s) => !autoTags.includes(s));
+  const manualTagsAffichees = client.infos_manquantes.filter(
+    (s) =>
+      !autoTags.includes(s) &&
+      // Même correctif que ClientDetail.tsx : un "Room number" coché à la
+      // main (ou auto-ajouté avant ce correctif) ne doit plus s'afficher
+      // une fois l'hébergement reconnu comme Airbnb (Mélanie, 2026-12-31).
+      !(s === INFO_MANQUANTE_AUTO_CHAMBRE && clientEstAirbnb(client))
+  );
 
   const toggleInfoManquante = (opt: string) => {
     const has = client.infos_manquantes.includes(opt);

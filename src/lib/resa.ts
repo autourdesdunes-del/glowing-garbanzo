@@ -11,6 +11,7 @@ import {
   ReservationTarif,
 } from "@/lib/types";
 import { addDays, fmtAnnulationSuffix, todayStr, weekdayFr } from "@/lib/dates";
+import { deaccent } from "@/lib/deaccent";
 import {
   CHAMP_SITE_VISITE_CAIRE,
   CHAMPS_REQUIS_PRESETS,
@@ -1449,6 +1450,41 @@ export function isCaireAeroportTransfert(nom: string) {
 
 export function isPlongee(nom: string) {
   return (nom || "").toLowerCase().includes("plongée");
+}
+
+// Sorties en mer soumises à la taxe gouvernementale d'accès aux réserves
+// naturelles de la mer Rouge (5$/pers./sortie, en espèces à bord) depuis le
+// 1er janvier 2027 — îles, speedboats, catamarans, yacht, plongée,
+// snorkeling, Seascope, tortues, parachute (tiré depuis un bateau). Liste
+// confirmée par Mélanie, 2026-12-31 (déduite du tag catalogue "Activités en
+// mer") — jamais le désert, Louxor/Caire/Assouan, spa, city tour.
+export function isSortieEnMer(nom: string) {
+  const n = deaccent((nom || "").toLowerCase());
+  return [
+    "orange bay",
+    "paradise island",
+    "bianca",
+    "eden island",
+    "ozirea",
+    "mahmya",
+    "maison des dauphins",
+    "parachute ascensionnel",
+    "seascope",
+    "speedboat",
+    "catamaran",
+    "yacht",
+    "plongee",
+    "tortues marsa alam",
+    // Déjà couvertes par "speedboat" dans le catalogue actuel (ex.
+    // "Speedboat privé 4h - Pêche et snorkeling") — motifs indépendants
+    // ajoutés en plus pour couvrir une future fiche "Pêche en mer" ou
+    // "Snorkeling" qui n'aurait pas "speedboat" dans son nom (demande de
+    // Mélanie, 2026-12-31 — revue complète du catalogue, aucune autre
+    // activité en mer non détectée trouvée ; les croisières sur le Nil et
+    // la Felouque d'Assouan restent exclues, ce n'est pas la mer Rouge).
+    "peche",
+    "snorkeling",
+  ].some((motif) => n.includes(motif));
 }
 
 export function isFamilySafariBedouin(nom: string) {

@@ -1,5 +1,5 @@
 import { CatalogueItem, Client, Reservation, ReservationOption } from "@/lib/types";
-import { hideMoment, isMontgolfiereActivity } from "@/lib/resa";
+import { hideMoment, isMontgolfiereActivity, isSortieEnMer } from "@/lib/resa";
 import { TRANSFERT_PHONE } from "@/lib/constants";
 
 // Petits formateurs propres aux vues Suivis — extraits de SuivisView.tsx
@@ -142,14 +142,26 @@ export function pickupClientMessage(
   const parachuteLigne = isParachuteActivity(r.nom_activite || "", options)
     ? "Pour le parachute, prévoyez 30 min à 1 h d'attente sur place avant votre vol : le nombre de participants ne peut pas être connu à l'avance."
     : "";
+  // Taxe gouvernementale d'accès aux réserves naturelles de la mer Rouge,
+  // en vigueur depuis le 1er janvier 2027 — toutes les sorties en mer, en
+  // espèces à bord (demande de Mélanie, 2026-12-31).
+  const taxeMerLigne = isSortieEnMer(r.nom_activite || "")
+    ? "Nouvelle taxe obligatoire du gouvernement égyptien depuis le 1er janvier 2027 : frais d'accès aux réserves naturelles de la mer Rouge, 5 $ par personne et par sortie (adultes et enfants), à régler directement à bord du bateau. Elle est imposée par l'État, pas par l'agence : le prix de votre activité ne change pas, prévoyez simplement cette somme en espèces."
+    : "";
   // Point de RDV volontairement pas "devant la réception" tout court (trop
   // ambigu, lu comme "à l'intérieur") ni juste "à l'extérieur de l'hôtel"
   // (les clients s'arrêtaient alors à la barrière d'entrée du site, ~100m
   // avant le bâtiment) — "côté réception" les fait avancer jusqu'au
   // bâtiment tout en restant dehors (Mélanie, 2026-10-05).
   const transfertLigne = `⚠️ Pour toute demande au moment du transfert, merci de contacter uniquement ce numéro, qui gère directement votre transfert : ${TRANSFERT_PHONE}. Il est en contact direct avec votre chauffeur et pourra répondre à votre demande. Pour toutes vos autres questions, vous pouvez continuer à nous écrire ici.`;
-  const corps = [introLigne, parachuteLigne, aPrevoirLigne, cniLigne, paiementLigne, transfertLigne].filter(
-    Boolean
-  );
+  const corps = [
+    introLigne,
+    parachuteLigne,
+    aPrevoirLigne,
+    cniLigne,
+    taxeMerLigne,
+    paiementLigne,
+    transfertLigne,
+  ].filter(Boolean);
   return `Bonjour ${prenom},\n\n${corps.join("\n\n")}\nMerci ☀️`;
 }

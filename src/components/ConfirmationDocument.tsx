@@ -15,6 +15,7 @@ import {
   paxLine as paxLineActivite,
   optionsBadge,
   isDeuxiemeIleOption,
+  isSortieEnMer,
 } from "@/lib/resa";
 import { todayStr } from "@/lib/dates";
 import { PAYPAL_ME_LINK, PAYPAL_EMAIL, BANK_DETAILS } from "@/lib/constants";
@@ -417,6 +418,18 @@ function ConfirmationTemplate({
                     <div style={{ fontSize: 13, color: "#8B8373", marginTop: 3 }}>{paxLineActivite(r, client)}</div>
                     {options && (
                       <div style={{ fontSize: 13, color: "#8B8373", marginTop: 1 }}>{options}</div>
+                    )}
+                    {isSortieEnMer(r.nom_activite || "") && (
+                      // Taxe gouvernementale d'accès aux réserves naturelles de la
+                      // mer Rouge, en vigueur depuis le 1er janvier 2027 — demande
+                      // de Mélanie, 2026-12-31.
+                      <div style={{ fontSize: 11.5, color: "#8B7F63", marginTop: 4, maxWidth: 420, lineHeight: 1.4 }}>
+                        Nouvelle taxe obligatoire du gouvernement égyptien depuis le 1er janvier 2027 : frais
+                        d&apos;accès aux réserves naturelles de la mer Rouge, 5 $ par personne et par sortie
+                        (adultes et enfants), à régler directement à bord du bateau. Elle est imposée par
+                        l&apos;État, pas par l&apos;agence : le prix de votre activité ne change pas, prévoyez
+                        simplement cette somme en espèces.
+                      </div>
                     )}
                   </div>
                   <div style={{ fontSize: 15.5, fontWeight: 600, whiteSpace: "nowrap", marginLeft: 12 }}>{euros(total)}</div>

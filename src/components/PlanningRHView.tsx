@@ -29,6 +29,12 @@ import EmployeFichesView from "@/components/planningRH/EmployeFichesView";
 const EXCLUS_PLANNING = new Set([
   "69d9ee75-49ab-4ef7-8a54-b3e235cb86a6", // Laura
   "473caa28-c6b4-4086-8706-3f56175338b0", // Bodé
+  // Justine et Sylvie ont quitté l'agence le 19/12/2026 — retirées de
+  // l'affichage du planning le 31/12 à la demande de Mélanie. Rien n'est
+  // supprimé en base : profils, créneaux passés, congés et historique
+  // d'activité restent intacts, seul l'affichage de cette vue change.
+  "072b3693-9cd2-455f-b59b-7b26c3a0a8b5", // Justine
+  "1755bbad-62eb-4a75-b509-dda3d4dc5843", // Sylvie
 ]);
 
 // Mélanie reprend les créneaux de Sylvie à partir du 09/12/2026 et doit donc

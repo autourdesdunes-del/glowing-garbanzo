@@ -4,12 +4,20 @@ import { localDateStr } from "@/lib/dates";
 // recapHebdo.ts côté serveur) — séparés du reste pour que le composant
 // client n'importe jamais src/lib/supabase/admin (clé service role).
 // Les conseillères qui reçoivent le récap hebdo (email du lundi 8h +
-// popup). Mis à jour le 31/12/2026 : Sylvie et Justine ont quitté
-// l'agence le 19/12 et recevaient toujours leur récap chaque lundi,
-// tandis qu'Audray, arrivée le 13/12, n'en avait jamais reçu — cette
-// liste n'avait pas suivi. Laly arrive le 03/01/2027.
-export const RECAP_EMPLOYEES = ["Audray", "Laly"] as const;
-export type RecapEmployee = (typeof RECAP_EMPLOYEES)[number];
+// popup de progression).
+//
+// VOLONTAIREMENT VIDE depuis le 31/12/2026 : Mélanie fait désormais le
+// bilan de la semaine de vive voix avec chaque conseillère, et ne veut
+// plus d'envoi automatique — ni email du lundi, ni popup, pour personne.
+// Tout le reste du dispositif est conservé intact (cron, route API,
+// composant, table recap_hebdo_etat, moteur de calcul) : il suffit de
+// remettre un prénom ici pour tout réactiver, sans rien réécrire.
+//
+// Historique : la liste valait ["Sylvie", "Justine"] bien après leur
+// départ du 19/12 — elles ont reçu leur récap jusqu'au lundi 28/12 —
+// alors qu'Audray, arrivée le 13/12, n'en avait jamais reçu un seul.
+export const RECAP_EMPLOYEES: readonly string[] = [];
+export type RecapEmployee = string;
 
 export const OBJECTIFS = {
   ventes: 40,

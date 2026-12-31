@@ -147,7 +147,7 @@ export function pickupClientMessage(
   // (les clients s'arrêtaient alors à la barrière d'entrée du site, ~100m
   // avant le bâtiment) — "côté réception" les fait avancer jusqu'au
   // bâtiment tout en restant dehors (Mélanie, 2026-10-05).
-  const transfertLigne = `⚠️ Pour toute demande au moment du transfert, merci de contacter uniquement ce numéro, qui gère directement votre transfert : ${TRANSFERT_PHONE}. Il est en contact direct avec votre chauffeur et pourra répondre à votre demande. L'agence reste ouverte tous les jours de 9h30 à 21h pour répondre à toutes vos autres questions si nécessaire.`;
+  const transfertLigne = `⚠️ Pour toute demande au moment du transfert, merci de contacter uniquement ce numéro, qui gère directement votre transfert : ${TRANSFERT_PHONE}. Il est en contact direct avec votre chauffeur et pourra répondre à votre demande. Pour toutes vos autres questions, vous pouvez continuer à nous écrire ici.`;
   const corps = [introLigne, parachuteLigne, aPrevoirLigne, cniLigne, paiementLigne, transfertLigne].filter(
     Boolean
   );

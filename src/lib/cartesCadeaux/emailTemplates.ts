@@ -199,7 +199,7 @@ export function renderBuyerEmail(d: CarteCadeauEmailData): { subject: string; ht
       </table>`),
     spacer(24),
     section(`
-      <div style="font-size:15px;line-height:1.55">Une question sur votre carte ? Nous vous répondons sur WhatsApp au <b>${AGENCY_CONTACT.whatsapp}</b>, tous les jours de 9h30 à 21h.</div>
+      <div style="font-size:15px;line-height:1.55">Une question sur votre carte ? Nous vous répondons sur WhatsApp au <b>${AGENCY_CONTACT.whatsapp}</b>, tous les jours de 9h à 22h (heure d'Égypte), soit de 8h à 21h en France.</div>
       <div style="margin-top:10px"><a href="https://www.autourdesduneshurghada.com/carte-cadeau/" style="font-weight:700;color:#3E2E22;text-decoration:underline">Offrir une autre carte</a></div>`),
     spacer(20),
     `<tr><td>${footerHtml([`Carte valable 12 mois sur toutes nos activités et excursions, utilisable en plusieurs fois, non remboursable.`])}</td></tr>`,
@@ -253,7 +253,7 @@ export function renderRecipientEmail(d: CarteCadeauEmailData): { subject: string
     spacer(24),
     section(`
       <div style="font-size:15px;line-height:1.55">Choisissez votre activité, indiquez votre code au moment de réserver (ou envoyez-le-nous sur WhatsApp), et nous venons vous chercher à votre hôtel.</div>
-      <div style="font-size:15px;line-height:1.55;margin-top:10px">Une question, une envie précise ? Une conseillère francophone vous aide à choisir, tous les jours de 9h30 à 21h.</div>
+      <div style="font-size:15px;line-height:1.55;margin-top:10px">Une question, une envie précise ? Une conseillère francophone vous aide à choisir, tous les jours de 9h à 22h (heure d'Égypte), soit de 8h à 21h en France.</div>
       <div style="margin-top:10px"><a href="https://wa.me/${AGENCY_CONTACT.whatsapp.replace("+", "")}" style="font-weight:700;color:#3E2E22;text-decoration:underline">WhatsApp ${AGENCY_CONTACT.whatsapp}</a></div>`),
     spacer(20),
     `<tr><td>${footerHtml([

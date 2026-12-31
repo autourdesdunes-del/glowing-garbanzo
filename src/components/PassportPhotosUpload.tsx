@@ -99,7 +99,7 @@ export default function PassportPhotosUpload({
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {paths.map((p) => (
-          <div key={p} className="group relative">
+          <div key={p} className="relative">
             <a href={urls[p]} target="_blank" rel="noreferrer" title="Voir / télécharger">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -108,10 +108,15 @@ export default function PassportPhotosUpload({
                 className="h-10 w-14 rounded-md border border-neutral-200 object-cover"
               />
             </a>
+            {/* Toujours visible, pas seulement au survol — un survol qui ne
+                se déclenche jamais au doigt rendait la suppression
+                impossible sur tablette/mobile (demande de Mélanie,
+                2026-12-31). */}
             <button
               type="button"
               onClick={() => handleRemove(p)}
-              className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] text-white opacity-0 hover:opacity-100 group-hover:opacity-100"
+              title="Supprimer cette photo"
+              className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] text-white"
             >
               ✕
             </button>

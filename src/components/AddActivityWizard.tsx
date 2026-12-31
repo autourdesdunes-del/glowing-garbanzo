@@ -2816,9 +2816,9 @@ export default function AddActivityWizard({
                 parachute ascensionnel — c&apos;est le prestataire qui l&apos;exige.
                 <br />
                 <br />
-                Tarif : <strong>25 €</strong> en solo, <strong>15 €/pers.</strong> à deux (poids
-                total ≤ 155 kg), <strong>20 €/pers.</strong> à deux si le poids total dépasse 155
-                kg — ajuste le prix ci-dessous en fonction de la réponse.
+                Tarif : <strong>15 €/pers.</strong> en tandem (à deux), <strong>20 €/pers.</strong>{" "}
+                si les deux pèsent plus de 155 kg ensemble, <strong>25 €</strong> pour une
+                personne qui vole seule — ajuste le prix ci-dessous en fonction de la réponse.
               </p>
               <button
                 type="button"
@@ -2879,7 +2879,7 @@ export default function AddActivityWizard({
                     nom === "Parachute" && !o.prix
                       ? // 25€ en solo, 15€/pers. de base à 2 (à monter à 20€/pers.
                         // si le poids total dépasse 155kg, voir l'alerte ci-dessous
-                        // — grille donnée par Mélanie/Hossam, 2026-11-30).
+                        // — grille confirmée par Mélanie, 2026-12-31.
                         {
                           nom,
                           prix: (o.quantite || 1) <= 1 ? 25 : 15,
